@@ -1,0 +1,223 @@
+import { AdminDashboardClient } from "@/components/shared/admin-dashboard-client";
+import {
+  BoostStatus,
+  ChampionshipStatus,
+  MatchStatus,
+  TransactionStatus,
+  TransactionType,
+  UserRole,
+} from "@/generated/prisma/client";
+import { requireRole } from "@/lib/auth/rbac";
+import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminPage() {
+  const adminUser = await requireRole(UserRole.ADMIN, {
+    mode: "redirect",
+    allowAdminOverride: false,
+  });
+
+  const [
+    totalUsers,
+    bannedUsers,
+    totalTeams,
+    totalVenues,
+    unverifiedVenues,
+    activeChampionships,
+    finishedMatches,
+    paidTransactionsAgg,
+    registrationFeesAgg,
+    boostRevenueAgg,
+    activeBoostsCount,
+    platformConfig,
+    venues,
+    users,
+    boostCampaigns,
+    recentTransactions,
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.user.count({ where: { isBanned: true } }),
+    prisma.team.count(),
+    prisma.venue.count(),
+    prisma.venue.count({ where: { isVerified: false } }),
+    prisma.championship.count({
+      where: {
+        status: {
+          in: [
+            ChampionshipStatus.OPEN_REGISTRATION,
+            ChampionshipStatus.IN_PROGRESS,
+          ],
+        },
+      },
+    }),
+    prisma.match.count({
+      where: { status: MatchStatus.FINISHED },
+    }),
+    prisma.paymentTransaction.aggregate({
+      where: { status: TransactionStatus.PAID },
+      _sum: {
+        grossAmountCents: true,
+        platformFeeCents: true,
+        netAmountCents: true,
+      },
+      _count: { id: true },
+    }),
+    prisma.paymentTransaction.aggregate({
+      where: {
+        status: TransactionStatus.PAID,
+        type: TransactionType.CHAMPIONSHIP_REGISTRATION,
+      },
+      _sum: {
+        grossAmountCents: true,
+        platformFeeCents: true,
+      },
+      _count: { id: true },
+    }),
+    prisma.paymentTransaction.aggregate({
+      where: {
+        status: TransactionStatus.PAID,
+        type: TransactionType.BOOST_CAMPAIGN,
+      },
+      _sum: {
+        grossAmountCents: true,
+      },
+      _count: { id: true },
+    }),
+    prisma.boostCampaign.count({
+      where: {
+        status: BoostStatus.ACTIVE,
+        endsAt: { gt: new Date() },
+      },
+    }),
+    prisma.platformConfig.upsert({
+      where: { id: "global" },
+      update: {},
+      create: {
+        id: "global",
+        registrationFeePercent: 8.0,
+        minRegistrationFeeCents: 200,
+        boostDailyPriceCents: 1990,
+      },
+    }),
+    prisma.venue.findMany({
+      include: {
+        owner: {
+          select: { id: true, fullName: true, username: true },
+        },
+      },
+      orderBy: [{ isVerified: "asc" }, { createdAt: "desc" }],
+      take: 25,
+    }),
+    prisma.user.findMany({
+      select: {
+        id: true,
+        fullName: true,
+        username: true,
+        email: true,
+        city: true,
+        state: true,
+        role: true,
+        isBanned: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    }),
+    prisma.boostCampaign.findMany({
+      include: {
+        user: {
+          select: { id: true, fullName: true, username: true },
+        },
+        championship: {
+          select: { id: true, name: true, city: true, state: true },
+        },
+        venue: {
+          select: { id: true, name: true, city: true, state: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    }),
+    prisma.paymentTransaction.findMany({
+      include: {
+        payer: {
+          select: { id: true, fullName: true, username: true, email: true },
+        },
+        recipientUser: {
+          select: { id: true, fullName: true, username: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    }),
+  ]);
+
+  return (
+    <AdminDashboardClient
+      currentAdminId={adminUser.id}
+      engagement={{
+        totalUsers,
+        bannedUsers,
+        totalTeams,
+        totalVenues,
+        unverifiedVenues,
+        activeChampionships,
+        finishedMatches,
+        activeBoostsCount,
+      }}
+      financials={{
+        totalPaidTransactions: paidTransactionsAgg._count.id,
+        grossVolumeCents: paidTransactionsAgg._sum.grossAmountCents ?? 0,
+        totalPlatformRevenueCents:
+          paidTransactionsAgg._sum.platformFeeCents ?? 0,
+        organizerPayoutsCents: paidTransactionsAgg._sum.netAmountCents ?? 0,
+        registrationFeesRevenueCents:
+          registrationFeesAgg._sum.platformFeeCents ?? 0,
+        boostsRevenueCents: boostRevenueAgg._sum.grossAmountCents ?? 0,
+      }}
+      platformConfig={{
+        registrationFeePercent: Number(platformConfig.registrationFeePercent),
+        minRegistrationFeeCents: platformConfig.minRegistrationFeeCents,
+        boostDailyPriceCents: platformConfig.boostDailyPriceCents,
+        updatedAt: platformConfig.updatedAt.toISOString(),
+      }}
+      venues={venues.map((v) => ({
+        id: v.id,
+        name: v.name,
+        city: v.city,
+        state: v.state,
+        address: v.address,
+        isVerified: v.isVerified,
+        createdAt: v.createdAt.toISOString(),
+        owner: v.owner,
+      }))}
+      users={users.map((u) => ({
+        ...u,
+        createdAt: u.createdAt.toISOString(),
+      }))}
+      boostCampaigns={boostCampaigns.map((b) => ({
+        id: b.id,
+        targetType: b.targetType,
+        status: b.status,
+        durationDays: b.durationDays,
+        endsAt: b.endsAt ? b.endsAt.toISOString() : null,
+        createdAt: b.createdAt.toISOString(),
+        user: b.user,
+        championship: b.championship,
+        venue: b.venue,
+      }))}
+      transactions={recentTransactions.map((tx) => ({
+        id: tx.id,
+        type: tx.type,
+        status: tx.status,
+        grossAmountCents: tx.grossAmountCents,
+        platformFeeCents: tx.platformFeeCents,
+        netAmountCents: tx.netAmountCents,
+        createdAt: tx.createdAt.toISOString(),
+        payer: tx.payer,
+        recipientUser: tx.recipientUser,
+      }))}
+    />
+  );
+}
