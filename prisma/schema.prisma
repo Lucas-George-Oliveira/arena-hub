@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,741 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS DE DOMÍNIO E CONTROLE DE ACESSO (RBAC)
+// ============================================================================
+
+enum UserRole {
+  PLAYER
+  ORGANIZER
+  VENUE_OWNER
+  ADMIN
+}
+
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  COMPETITIVE
+}
+
+enum ScoringType {
+  GOALS
+  POINTS
+  SETS
+}
+
+enum TeamMemberRole {
+  CAPTAIN
+  CO_CAPTAIN
+  MEMBER
+}
+
+enum TeamMemberStatus {
+  PENDING_INVITE
+  PENDING_REQUEST
+  ACTIVE
+  LEFT
+}
+
+enum FriendlyStatus {
+  OPEN
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  COMPLETED
+}
+
+enum MatchType {
+  FRIENDLY
+  CHAMPIONSHIP
+}
+
+enum MatchStatus {
+  SCHEDULED
+  IN_PROGRESS
+  FINISHED
+  CANCELLED
+  WO
+}
+
+enum BracketStage {
+  GROUP
+  ROUND_OF_32
+  ROUND_OF_16
+  QUARTER_FINAL
+  SEMI_FINAL
+  THIRD_PLACE
+  FINAL
+}
+
+enum ChampionshipFormat {
+  LEAGUE
+  KNOCKOUT
+  DOUBLE_ELIMINATION
+  GROUP_KNOCKOUT
+}
+
+enum ChampionshipStatus {
+  DRAFT
+  OPEN_REGISTRATION
+  IN_PROGRESS
+  FINISHED
+  CANCELLED
+}
+
+enum RegistrationStatus {
+  PENDING_PAYMENT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum BadgeCategory {
+  PERFORMANCE
+  CHAMPIONSHIP
+  SOCIAL
+  MILESTONE
+}
+
+enum FeedPostType {
+  CHAMPIONSHIP_OPEN
+  MATCH_RESULT
+  BADGE_EARNED
+  VENUE_NEWS
+  TEAM_RECRUITING
+  GENERAL
+}
+
+enum BoostTargetType {
+  CHAMPIONSHIP
+  VENUE
+}
+
+enum BoostStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  REJECTED_BY_ADMIN
+}
+
+enum TransactionType {
+  CHAMPIONSHIP_REGISTRATION
+  BOOST_CAMPAIGN
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+// ============================================================================
+// 1. USUÁRIOS, PERFIS ESPORTIVOS E MODALIDADES
+// ============================================================================
+
+model User {
+  id        String     @id @db.Uuid // Sincronizado com auth.users.id do Supabase
+  email     String     @unique
+  fullName  String
+  username  String     @unique
+  avatarUrl String?
+  bio       String?    @db.Text
+  city      String
+  state     String     @db.VarChar(2)
+  role      UserRole   @default(PLAYER)
+  roles     UserRole[] @default([PLAYER])
+  isBanned  Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // Relações Esportivas e Equipes
+  sportProfiles     PlayerSportProfile[]
+  captainedTeams    Team[]                     @relation("TeamCaptain")
+  teamMemberships   TeamMember[]
+  matchStats        MatchPlayerStat[]
+  mvpMatches        Match[]                    @relation("MatchMvp")
+  mvpChampionships  Championship[]             @relation("ChampionshipMvp")
+  badges            UserBadge[]
+
+  // Relações de Organização, Arenas e Monetização
+  organizedChamps   Championship[]             @relation("ChampionshipOrganizer")
+  registrationsMade ChampionshipRegistration[]
+  ownedVenues       Venue[]
+  boostCampaigns    BoostCampaign[]
+  paymentsMade      PaymentTransaction[]       @relation("TransactionPayer")
+  payoutsReceived   PaymentTransaction[]       @relation("TransactionRecipient")
+
+  // Relações Sociais
+  feedPosts         FeedPost[]
+  feedLikes         FeedLike[]
+  feedComments      FeedComment[]
+
+  @@index([city, state])
+  @@index([role])
+  @@map("users")
+}
+
+model Sport {
+  id                 String      @id @default(cuid())
+  slug               String      @unique
+  name               String      @unique
+  icon               String
+  teamSizeMin        Int
+  teamSizeMax        Int
+  scoringType        ScoringType @default(GOALS)
+  pointsWin          Int         @default(3)
+  pointsDraw         Int         @default(1)
+  pointsLoss         Int         @default(0)
+  defaultTiebreakers Json        // Ex: ["POINTS", "WINS", "GOAL_DIFF", "GOALS_FOR", "HEAD_TO_HEAD"]
+  statSchema         Json        // Define métricas aplicáveis (gols, assistências, pontos, sets, defesas)
+  isActive           Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+
+  playerProfiles      PlayerSportProfile[]
+  teams               Team[]
+  venues              VenueSport[]
+  friendlyChallenges  FriendlyChallenge[]
+  matches             Match[]
+  championships       Championship[]
+  badges              Badge[]
+  feedPosts           FeedPost[]
+
+  @@map("sports")
+}
+
+model PlayerSportProfile {
+  id                  String     @id @default(cuid())
+  userId              String     @db.Uuid
+  sportId             String
+  position            String?
+  dominantSide        String?    // Destro, Canhoto, Ambidestro
+  skillLevel          SkillLevel @default(INTERMEDIATE)
+
+  // Estatísticas acumuladas para leitura rápida em rankings e perfis gamificados
+  matchesPlayed       Int        @default(0)
+  wins                Int        @default(0)
+  draws               Int        @default(0)
+  losses              Int        @default(0)
+  championshipsPlayed Int        @default(0)
+  titlesWon           Int        @default(0)
+  goalsOrPoints       Int        @default(0)
+  assists             Int        @default(0)
+  savesOrBlocks       Int        @default(0)
+  mvpCount            Int        @default(0)
+  ratingPoints        Int        @default(1000)
+  updatedAt           DateTime   @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sport Sport @relation(fields: [sportId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sportId])
+  @@index([sportId, ratingPoints(sort: Desc)])
+  @@index([sportId, goalsOrPoints(sort: Desc)])
+  @@map("player_sport_profiles")
+}
+
+// ============================================================================
+// 2. EQUIPES, ATLÉTICAS E ELENCOS
+// ============================================================================
+
+model Team {
+  id                   String     @id @default(cuid())
+  name                 String
+  slug                 String     @unique
+  logoUrl              String?
+  description          String?    @db.Text
+  city                 String
+  state                String     @db.VarChar(2)
+  sportId              String
+  captainId            String     @db.Uuid
+  skillLevel           SkillLevel @default(INTERMEDIATE)
+  isUniversityAthletic Boolean    @default(false)
+  universityName       String?
+
+  // Métricas históricas consolidadas da equipe
+  wins                 Int        @default(0)
+  draws                Int        @default(0)
+  losses               Int        @default(0)
+  goalsFor             Int        @default(0)
+  goalsAgainst         Int        @default(0)
+  ratingPoints         Int        @default(1000)
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  sport               Sport                      @relation(fields: [sportId], references: [id])
+  captain             User                       @relation("TeamCaptain", fields: [captainId], references: [id])
+  members             TeamMember[]
+  sentChallenges      FriendlyChallenge[]        @relation("ChallengerTeam")
+  receivedChallenges  FriendlyChallenge[]        @relation("ChallengedTeam")
+  homeMatches         Match[]                    @relation("HomeTeam")
+  awayMatches         Match[]                    @relation("AwayTeam")
+  matchPlayerStats    MatchPlayerStat[]
+  champRegistrations  ChampionshipRegistration[]
+  champStandings      ChampionshipStanding[]
+
+  @@index([city, state, sportId])
+  @@index([sportId, ratingPoints(sort: Desc)])
+  @@map("teams")
+}
+
+model TeamMember {
+  id           String           @id @default(cuid())
+  teamId       String
+  userId       String           @db.Uuid
+  role         TeamMemberRole   @default(MEMBER)
+  jerseyNumber Int?
+  position     String?
+  status       TeamMemberStatus @default(PENDING_INVITE)
+  joinedAt     DateTime         @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([userId, status])
+  @@map("team_members")
+}
+
+// ============================================================================
+// 3. LOCAIS DE JOGOS (ARENAS / QUADRAS)
+// ============================================================================
+
+model Venue {
+  id              String    @id @default(cuid())
+  ownerId         String    @db.Uuid
+  name            String
+  slug            String    @unique
+  description     String?   @db.Text
+  address         String
+  neighborhood    String?
+  city            String
+  state           String    @db.VarChar(2)
+  zipCode         String?
+  latitude        Float?
+  longitude       Float?
+  coverImageUrl   String?
+  galleryUrls     String[]  @default([])
+  amenities       Json?     // Ex: { parking: true, lockerRoom: true, lighting: true, bar: true }
+  operatingHours  Json?     // Ex: { mon: "08:00-23:00", ... }
+  hourlyRateCents Int?
+  phone           String?
+  whatsapp        String?
+  isVerified      Boolean   @default(false)
+  isBoosted       Boolean   @default(false)
+  boostedUntil    DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  owner              User                @relation(fields: [ownerId], references: [id])
+  sports             VenueSport[]
+  friendlyChallenges FriendlyChallenge[]
+  matches            Match[]
+  championships      Championship[]
+  boostCampaigns     BoostCampaign[]
+  feedPosts          FeedPost[]
+
+  @@index([city, state, isBoosted(sort: Desc)])
+  @@map("venues")
+}
+
+model VenueSport {
+  id          String  @id @default(cuid())
+  venueId     String
+  sportId     String
+  courtCount  Int     @default(1)
+  surfaceType String? // Ex: "Grama Sintética", "Quadra Poliesportiva", "Areia"
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sport Sport @relation(fields: [sportId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, sportId])
+  @@map("venue_sports")
+}
+
+// ============================================================================
+// 4. MATCHMAKING DE AMISTOSOS, PARTIDAS E SÚMULA DIGITAL
+// ============================================================================
+
+model FriendlyChallenge {
+  id               String         @id @default(cuid())
+  sportId          String
+  challengerTeamId String
+  challengedTeamId String?        // Null quando o desafio está aberto para qualquer adversário compatível
+  proposedVenueId  String?
+  city             String
+  state            String         @db.VarChar(2)
+  proposedDate     DateTime
+  skillLevel       SkillLevel     @default(INTERMEDIATE)
+  notes            String?        @db.Text
+  status           FriendlyStatus @default(OPEN)
+  matchId          String?        @unique
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  sport          Sport   @relation(fields: [sportId], references: [id])
+  challengerTeam Team    @relation("ChallengerTeam", fields: [challengerTeamId], references: [id])
+  challengedTeam Team?   @relation("ChallengedTeam", fields: [challengedTeamId], references: [id])
+  proposedVenue  Venue?  @relation(fields: [proposedVenueId], references: [id])
+  match          Match?  @relation(fields: [matchId], references: [id])
+
+  @@index([city, state, sportId, status, proposedDate])
+  @@map("friendly_challenges")
+}
+
+model Match {
+  id                  String        @id @default(cuid())
+  type                MatchType
+  sportId             String
+  championshipId      String?
+  groupId             String?
+  venueId             String?
+  homeTeamId          String?       // Nullable apenas em chaves futuras ainda não definidas no mata-mata
+  awayTeamId          String?
+  scheduledAt         DateTime?
+  status              MatchStatus   @default(SCHEDULED)
+  homeScore           Int?
+  awayScore           Int?
+  homePenaltyScore    Int?
+  awayPenaltyScore    Int?
+  roundNumber         Int?
+  bracketStage        BracketStage?
+  bracketPosition     Int?
+  nextMatchId         String?
+  mvpPlayerId         String?       @db.Uuid
+  scoresheetNotes     String?       @db.Text
+  verifiedByOrganizer Boolean       @default(false)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  sport             Sport              @relation(fields: [sportId], references: [id])
+  championship      Championship?      @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  group             ChampionshipGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  venue             Venue?             @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  homeTeam          Team?              @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam          Team?              @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  mvpPlayer         User?              @relation("MatchMvp", fields: [mvpPlayerId], references: [id])
+  nextMatch         Match?             @relation("KnockoutProgression", fields: [nextMatchId], references: [id])
+  previousMatches   Match[]            @relation("KnockoutProgression")
+  friendlyChallenge FriendlyChallenge?
+  playerStats       MatchPlayerStat[]
+  feedPosts         FeedPost[]
+
+  @@index([championshipId, bracketStage, roundNumber])
+  @@index([scheduledAt, status])
+  @@map("matches")
+}
+
+model MatchPlayerStat {
+  id            String  @id @default(cuid())
+  matchId       String
+  userId        String  @db.Uuid
+  teamId        String
+  attended      Boolean @default(true)
+  goalsOrPoints Int     @default(0)
+  assists       Int     @default(0)
+  savesOrBlocks Int     @default(0)
+  setsWon       Int     @default(0)
+  yellowCards   Int     @default(0)
+  redCards      Int     @default(0)
+  extraStats    Json?   // Extensível para estatísticas específicas da modalidade
+  isMvp         Boolean @default(false)
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team  Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([userId])
+  @@map("match_player_stats")
+}
+
+// ============================================================================
+// 5. MOTOR DE CAMPEONATOS (GRUPOS, CHAVES, DESEMPATES E INSCRIÇÕES)
+// ============================================================================
+
+model Championship {
+  id                   String             @id @default(cuid())
+  organizerId          String             @db.Uuid
+  sportId              String
+  venueId              String?
+  name                 String
+  slug                 String             @unique
+  description          String?            @db.Text
+  rulesText            String?            @db.Text
+  bannerUrl            String?
+  city                 String
+  state                String             @db.VarChar(2)
+  format               ChampionshipFormat
+  status               ChampionshipStatus @default(DRAFT)
+  maxTeams             Int
+  minTeams             Int                @default(4)
+  registrationFeeCents Int                @default(0)
+  prizePoolDescription String?
+  startDate            DateTime
+  endDate              DateTime?
+  registrationDeadline DateTime
+  tiebreakerOrder      Json               // Array ordenado de critérios configurados pelo organizador
+  pointsWin            Int                @default(3)
+  pointsDraw           Int                @default(1)
+  pointsLoss           Int                @default(0)
+  mvpPlayerId          String?            @db.Uuid
+  isBoosted            Boolean            @default(false)
+  boostedUntil         DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  organizer      User                       @relation("ChampionshipOrganizer", fields: [organizerId], references: [id])
+  sport          Sport                      @relation(fields: [sportId], references: [id])
+  venue          Venue?                     @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  mvpPlayer      User?                      @relation("ChampionshipMvp", fields: [mvpPlayerId], references: [id])
+  groups         ChampionshipGroup[]
+  registrations  ChampionshipRegistration[]
+  standings      ChampionshipStanding[]
+  matches        Match[]
+  userBadges     UserBadge[]
+  boostCampaigns BoostCampaign[]
+  feedPosts      FeedPost[]
+
+  @@index([city, state, sportId, status, isBoosted(sort: Desc)])
+  @@map("championships")
+}
+
+model ChampionshipGroup {
+  id             String @id @default(cuid())
+  championshipId String
+  name           String // Ex: "Grupo A", "Grupo B"
+  order          Int    @default(1)
+
+  championship Championship           @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  standings    ChampionshipStanding[]
+  matches      Match[]
+
+  @@unique([championshipId, name])
+  @@map("championship_groups")
+}
+
+model ChampionshipRegistration {
+  id                   String             @id @default(cuid())
+  championshipId       String
+  teamId               String
+  registeredByUserId   String             @db.Uuid
+  status               RegistrationStatus @default(PENDING_APPROVAL)
+  paymentTransactionId String?            @unique
+  notes                String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  championship       Championship        @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  team               Team                @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  registeredByUser   User                @relation(fields: [registeredByUserId], references: [id])
+  paymentTransaction PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
+  @@unique([championshipId, teamId])
+  @@index([championshipId, status])
+  @@map("championship_registrations")
+}
+
+model ChampionshipStanding {
+  id             String   @id @default(cuid())
+  championshipId String
+  groupId        String?
+  teamId         String
+  played         Int      @default(0)
+  won            Int      @default(0)
+  drawn          Int      @default(0)
+  lost           Int      @default(0)
+  goalsFor       Int      @default(0)
+  goalsAgainst   Int      @default(0)
+  goalDifference Int      @default(0)
+  points         Int      @default(0)
+  yellowCards    Int      @default(0)
+  redCards       Int      @default(0)
+  rank           Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  championship Championship       @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  group        ChampionshipGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  team         Team               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([championshipId, teamId])
+  @@index([championshipId, groupId, points(sort: Desc)])
+  @@map("championship_standings")
+}
+
+// ============================================================================
+// 6. GAMIFICAÇÃO E DISTINTIVOS (BADGES)
+// ============================================================================
+
+model Badge {
+  id                String        @id @default(cuid())
+  slug              String        @unique
+  name              String
+  description       String
+  iconUrl           String
+  category          BadgeCategory
+  criteriaType      String        // Ex: "GOALS_TOTAL", "FRIENDLIES_PLAYED", "CHAMPIONSHIP_TITLE", "MVP_COUNT"
+  criteriaThreshold Int           @default(1)
+  sportId           String?       // Null = conquista global; preenchido = conquista específica da modalidade
+  createdAt         DateTime      @default(now())
+
+  sport      Sport?      @relation(fields: [sportId], references: [id], onDelete: SetNull)
+  userBadges UserBadge[]
+  feedPosts  FeedPost[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id             String   @id @default(cuid())
+  userId         String   @db.Uuid
+  badgeId        String
+  championshipId String?
+  awardedAt      DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge        Badge         @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  championship Championship? @relation(fields: [championshipId], references: [id], onDelete: SetNull)
+
+  @@index([userId, awardedAt(sort: Desc)])
+  @@map("user_badges")
+}
+
+// ============================================================================
+// 7. FEED SOCIAL UNIFICADO
+// ============================================================================
+
+model FeedPost {
+  id             String       @id @default(cuid())
+  authorId       String       @db.Uuid
+  type           FeedPostType
+  title          String
+  content        String       @db.Text
+  imageUrl       String?
+  city           String
+  state          String       @db.VarChar(2)
+  sportId        String?
+  championshipId String?
+  matchId        String?
+  venueId        String?
+  badgeId        String?
+  isPinnedBoost  Boolean      @default(false)
+  boostedUntil   DateTime?
+  likesCount     Int          @default(0)
+  commentsCount  Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  author       User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  sport        Sport?        @relation(fields: [sportId], references: [id], onDelete: SetNull)
+  championship Championship? @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  match        Match?        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  venue        Venue?        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  badge        Badge?        @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  likes        FeedLike[]
+  comments     FeedComment[]
+
+  @@index([city, state, isPinnedBoost(sort: Desc), createdAt(sort: Desc)])
+  @@map("feed_posts")
+}
+
+model FeedLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  post FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("feed_likes")
+}
+
+model FeedComment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String   @db.Uuid
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  post FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+  @@map("feed_comments")
+}
+
+// ============================================================================
+// 8. MONETIZAÇÃO (BOOSTS, TAXAS DA PLATAFORMA E TRANSAÇÕES)
+// ============================================================================
+
+model PlatformConfig {
+  id                      String   @id @default("global")
+  registrationFeePercent  Decimal  @default(8.0) @db.Decimal(5, 2)
+  minRegistrationFeeCents Int      @default(200)
+  boostDailyPriceCents    Int      @default(1990)
+  updatedByAdminId        String?  @db.Uuid
+  updatedAt               DateTime @updatedAt
+
+  @@map("platform_configs")
+}
+
+model BoostCampaign {
+  id                   String          @id @default(cuid())
+  userId               String          @db.Uuid
+  targetType           BoostTargetType
+  championshipId       String?
+  venueId              String?
+  city                 String
+  state                String          @db.VarChar(2)
+  durationDays         Int
+  amountCents          Int
+  status               BoostStatus     @default(PENDING_PAYMENT)
+  startsAt             DateTime?
+  endsAt               DateTime?
+  paymentTransactionId String?         @unique
+  createdAt            DateTime        @default(now())
+
+  user               User                @relation(fields: [userId], references: [id])
+  championship       Championship?       @relation(fields: [championshipId], references: [id], onDelete: Cascade)
+  venue              Venue?              @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  paymentTransaction PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
+  @@index([city, state, status, endsAt])
+  @@map("boost_campaigns")
+}
+
+model PaymentTransaction {
+  id               String            @id @default(cuid())
+  payerId          String            @db.Uuid
+  recipientUserId  String?           @db.Uuid // Organizador que recebe o repasse líquido da inscrição
+  type             TransactionType
+  status           TransactionStatus @default(PENDING)
+  provider         String            // Ex: "mock", "asaas", "mercadopago", "stripe"
+  providerTxId     String?           @unique
+  grossAmountCents Int
+  platformFeeCents Int
+  netAmountCents   Int
+  currency         String            @default("BRL")
+  checkoutUrl      String?
+  pixCopyPaste     String?           @db.Text
+  metadata         Json?
+  paidAt           DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  payer         User                      @relation("TransactionPayer", fields: [payerId], references: [id])
+  recipientUser User?                     @relation("TransactionRecipient", fields: [recipientUserId], references: [id])
+  registration  ChampionshipRegistration?
+  boostCampaign BoostCampaign?
+
+  @@index([payerId, status])
+  @@index([type, status])
+  @@map("payment_transactions")
 }
