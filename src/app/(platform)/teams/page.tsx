@@ -69,6 +69,7 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
     prisma.teamMember.findMany({
       where: {
         userId: user.id,
+        status: "ACTIVE",
       },
       include: {
         team: {

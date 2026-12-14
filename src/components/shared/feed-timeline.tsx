@@ -213,6 +213,53 @@ function formatCurrencyBRL(cents: number): string {
   }).format(cents / 100);
 }
 
+function extractItemComments(item: unknown): FeedCommentItem[] {
+  if (!item || typeof item !== "object" || !("comments" in item)) {
+    return [];
+  }
+  const rawList = (item as { comments?: unknown }).comments;
+  if (!Array.isArray(rawList)) {
+    return [];
+  }
+  return rawList.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const record = entry as Record<string, unknown>;
+    const user =
+      record.user && typeof record.user === "object"
+        ? (record.user as Record<string, unknown>)
+        : null;
+    if (
+      typeof record.id !== "string" ||
+      typeof record.content !== "string" ||
+      !user ||
+      typeof user.id !== "string" ||
+      typeof user.fullName !== "string" ||
+      typeof user.username !== "string"
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: record.id,
+        content: record.content,
+        createdAt:
+          record.createdAt instanceof Date
+            ? record.createdAt.toISOString()
+            : typeof record.createdAt === "string"
+              ? record.createdAt
+              : new Date().toISOString(),
+        user: {
+          id: user.id,
+          fullName: user.fullName,
+          username: user.username,
+          avatarUrl:
+            typeof user.avatarUrl === "string" ? user.avatarUrl : null,
+        },
+      },
+    ];
+  });
+}
+
 export function FeedTimeline({
   currentUser,
   initialPosts,
@@ -307,10 +354,22 @@ export function FeedTimeline({
         match: item.match,
         venue: item.venue,
         badge: item.badge,
-        comments: [],
+        comments: extractItemComments(item),
       }));
 
-      setPosts(normalized);
+      setPosts((prev) => {
+        const prevCommentsById = new Map(
+          prev.map((post) => [post.id, post.comments])
+        );
+        return normalized.map((post) => ({
+          ...post,
+          comments:
+            post.comments.length > 0
+              ? post.comments
+              : (prevCommentsById.get(post.id) ?? []),
+        }));
+      });
+
       setNextCursor(response.data.nextCursor);
     } finally {
       setIsLoadingFeed(false);
@@ -360,10 +419,23 @@ export function FeedTimeline({
         match: item.match,
         venue: item.venue,
         badge: item.badge,
-        comments: [],
+        comments: extractItemComments(item),
       }));
 
-      setPosts((prev) => [...prev, ...appended]);
+      setPosts((prev) => {
+        const existingMap = new Map(prev.map((post) => [post.id, post]));
+        for (const post of appended) {
+          const current = existingMap.get(post.id);
+          existingMap.set(post.id, {
+            ...post,
+            comments:
+              current && current.comments.length > post.comments.length
+                ? current.comments
+                : post.comments,
+          });
+        }
+        return Array.from(existingMap.values());
+      });
       setNextCursor(response.data.nextCursor);
     } finally {
       setIsLoadingMore(false);

@@ -114,7 +114,15 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       },
       include: {
         sport: { select: { id: true, name: true } },
-        _count: { select: { registrations: true } },
+        _count: {
+            select: {
+                registrations: {
+                    where: {
+                        status: "APPROVED",
+                    },
+                },
+            },
+        },
       },
       orderBy: [
         { isBoosted: "desc" },
