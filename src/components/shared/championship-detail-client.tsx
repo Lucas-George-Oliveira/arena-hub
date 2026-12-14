@@ -10,13 +10,18 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  Crown,
+  ClipboardList,
+  Copy,
+  CreditCard,
   FileText,
-  Flag,
+  Flame,
   Loader2,
   MapPin,
   Play,
+  Settings,
   Shield,
+  Sparkles,
+  Swords,
   Trophy,
   Users,
   Wallet,
@@ -24,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   confirmMockPaymentAction,
+  createBoostCampaignAction,
   registerTeamInChampionshipAction,
 } from "@/actions/billing-boost.actions";
 import {
@@ -172,6 +178,21 @@ interface ChampionshipDetailClientProps {
   };
 }
 
+type ActiveTab =
+  | "standings"
+  | "matches"
+  | "teams"
+  | "rules"
+  | "manage";
+
+interface CheckoutFeedback {
+  transactionId: string;
+  title: string;
+  grossAmountCents: number;
+  pixCopyPaste: string | null;
+  checkoutUrl: string | null;
+}
+
 const FORMAT_LABELS: Record<string, string> = {
   LEAGUE: "Pontos Corridos",
   KNOCKOUT: "Mata-Mata Simples",
@@ -187,12 +208,15 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Cancelado",
 };
 
-const REGISTRATION_STATUS_LABELS: Record<string, string> = {
-  PENDING_PAYMENT: "Aguardando Pagamento",
-  PENDING_APPROVAL: "Aguardando Aprovação",
-  APPROVED: "Confirmada",
-  REJECTED: "Recusada",
-  CANCELLED: "Cancelada",
+const REGISTRATION_STATUS_META: Record<
+  string,
+  { label: string; variant: "default" | "secondary" | "outline" | "destructive" }
+> = {
+  PENDING_PAYMENT: { label: "Aguardando Pagamento", variant: "outline" },
+  PENDING_APPROVAL: { label: "Aguardando Aprovação", variant: "secondary" },
+  APPROVED: { label: "Aprovada", variant: "default" },
+  REJECTED: { label: "Recusada", variant: "destructive" },
+  CANCELLED: { label: "Cancelada", variant: "outline" },
 };
 
 const BRACKET_STAGE_LABELS: Record<string, string> = {
@@ -207,7 +231,7 @@ const BRACKET_STAGE_LABELS: Record<string, string> = {
 
 const MATCH_STATUS_LABELS: Record<string, string> = {
   SCHEDULED: "Agendada",
-  IN_PROGRESS: "Em Andamento",
+  IN_PROGRESS: "Ao Vivo",
   FINISHED: "Encerrada",
   WO: "W.O.",
   CANCELLED: "Cancelada",
@@ -221,7 +245,7 @@ function formatCurrencyBRL(cents: number): string {
   }).format(cents / 100);
 }
 
-function formatDateTime(iso: string | null): string {
+function formatDate(iso: string | null, withTime = false): string {
   if (!iso) return "A definir";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "A definir";
@@ -229,9 +253,35 @@ function formatDateTime(iso: string | null): string {
     day: "2-digit",
     month: "short",
     year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
   }).format(parsed);
+}
+
+function extractCheckoutData(
+  payload: unknown,
+  fallbackTitle: string,
+  fallbackAmountCents: number
+): CheckoutFeedback | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  const tx =
+    record.transaction && typeof record.transaction === "object"
+      ? (record.transaction as Record<string, unknown>)
+      : null;
+
+  if (!tx || typeof tx.id !== "string") return null;
+
+  return {
+    transactionId: tx.id,
+    title: fallbackTitle,
+    grossAmountCents:
+      typeof tx.grossAmountCents === "number"
+        ? tx.grossAmountCents
+        : fallbackAmountCents,
+    pixCopyPaste:
+      typeof tx.pixCopyPaste === "string" ? tx.pixCopyPaste : null,
+    checkoutUrl: typeof tx.checkoutUrl === "string" ? tx.checkoutUrl : null,
+  };
 }
 
 export function ChampionshipDetailClient({
@@ -242,112 +292,99 @@ export function ChampionshipDetailClient({
 }: ChampionshipDetailClientProps) {
   const router = useRouter();
 
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(
+    isOrganizer && championship.status === "DRAFT"
+      ? "manage"
+      : championship.standings.length > 0
+      ? "standings"
+      : championship.matches.length > 0
+      ? "matches"
+      : "teams"
+  );
 
-  // Estado de Inscrição de Equipe (Capitão)
+  // Feedback global
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [checkoutInfo, setCheckoutInfo] = useState<CheckoutFeedback | null>(
+    null
+  );
+  const [copiedPix, setCopiedPix] = useState(false);
+
+  // Estado de inscrição de equipe
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     eligibleCaptainTeams[0]?.id ?? ""
   );
+  const [registrationNotes, setRegistrationNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"PIX" | "CREDIT_CARD">(
     "PIX"
   );
-  const [registrationNotes, setRegistrationNotes] = useState("");
-  const [isRegisteringTeam, setIsRegisteringTeam] = useState(false);
-  const [recentCheckoutInfo, setRecentCheckoutInfo] = useState<{
-    transactionId: string | null;
-    checkoutUrl: string | null;
-    pixCode: string | null;
-  } | null>(null);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [confirmingTxId, setConfirmingTxId] = useState<string | null>(null);
 
-  // Estado de Painel do Organizador
-  const [reviewingRegId, setReviewingRegId] = useState<string | null>(null);
+  // Estado de gerenciamento do organizador
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [reviewingRegId, setReviewingRegId] = useState<string | null>(null);
 
-  // Geração de Tabela / Chaves
   const [groupCount, setGroupCount] = useState<number>(2);
   const [roundRobinLegs, setRoundRobinLegs] = useState<1 | 2>(1);
-  const [includeThirdPlaceMatch, setIncludeThirdPlaceMatch] = useState(false);
-  const [shuffleTeams, setShuffleTeams] = useState(true);
+  const [includeThirdPlaceMatch, setIncludeThirdPlaceMatch] =
+    useState<boolean>(true);
+  const [shuffleTeams, setShuffleTeams] = useState<boolean>(true);
   const [isGeneratingSchedule, setIsGeneratingSchedule] = useState(false);
 
-  // Avanço para Mata-Mata (GROUP_KNOCKOUT)
   const [qualifiersPerGroup, setQualifiersPerGroup] = useState<number>(2);
   const [isAdvancingKnockout, setIsAdvancingKnockout] = useState(false);
+  const [isFinalizingChamp, setIsFinalizingChamp] = useState(false);
 
-  // Encerramento do Campeonato
-  const [isFinalizing, setIsFinalizing] = useState(false);
+  // Impulsionamento (Boost)
+  const [boostDays, setBoostDays] = useState<number>(7);
+  const [boostPaymentMethod, setBoostPaymentMethod] = useState<
+    "PIX" | "CREDIT_CARD"
+  >("PIX");
+  const [isCreatingBoost, setIsCreatingBoost] = useState(false);
 
   const approvedRegistrations = championship.registrations.filter(
     (r) => r.status === "APPROVED"
   );
-  const pendingRegistrations = championship.registrations.filter(
-    (r) => r.status === "PENDING_APPROVAL" || r.status === "PENDING_PAYMENT"
+  const pendingApprovalRegistrations = championship.registrations.filter(
+    (r) => r.status === "PENDING_APPROVAL"
   );
-  const myPendingPayments = championship.registrations.filter(
+  const viewerPendingPaymentRegs = championship.registrations.filter(
     (r) => r.status === "PENDING_PAYMENT" && r.pendingTransactionId
   );
 
-  const canRegisterTeam =
+  const isRegistrationOpen =
     championship.status === "OPEN_REGISTRATION" &&
-    eligibleCaptainTeams.length > 0 &&
     approvedRegistrations.length < championship.maxTeams;
 
-  const canGenerateSchedule =
-    isOrganizer &&
-    (championship.status === "OPEN_REGISTRATION" ||
-      championship.status === "DRAFT") &&
-    approvedRegistrations.length >= championship.minTeams;
-
-  const groupMatches = championship.matches.filter(
-    (m) => m.bracketStage === "GROUP"
+  const hasGroupMatchesPending = championship.matches.some(
+    (m) =>
+      m.bracketStage === "GROUP" &&
+      m.status !== "FINISHED" &&
+      m.status !== "WO" &&
+      m.status !== "CANCELLED"
   );
-  const knockoutMatches = championship.matches.filter(
+
+  const hasKnockoutMatchesAlready = championship.matches.some(
     (m) => m.bracketStage !== null && m.bracketStage !== "GROUP"
   );
-  const leagueMatches = championship.matches.filter(
-    (m) => m.bracketStage === null
-  );
-
-  const allGroupMatchesFinished =
-    groupMatches.length > 0 &&
-    groupMatches.every(
-      (m) =>
-        m.status === "FINISHED" || m.status === "WO" || m.status === "CANCELLED"
-    );
 
   const canAdvanceToKnockout =
-    isOrganizer &&
     championship.status === "IN_PROGRESS" &&
     championship.format === "GROUP_KNOCKOUT" &&
-    allGroupMatchesFinished &&
-    knockoutMatches.length === 0;
-
-  const allMatchesFinished =
-    championship.matches.length > 0 &&
-    championship.matches.every(
-      (m) =>
-        m.status === "FINISHED" || m.status === "WO" || m.status === "CANCELLED"
-    );
-
-  const canFinalizeChampionship =
-    isOrganizer &&
-    championship.status === "IN_PROGRESS" &&
-    allMatchesFinished;
+    championship.groups.length > 0 &&
+    !hasGroupMatchesPending &&
+    !hasKnockoutMatchesAlready;
 
   async function handleRegisterTeam(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
-    setRecentCheckoutInfo(null);
+    if (!selectedTeamId) return;
 
-    if (!selectedTeamId) {
-      setFeedbackError("Selecione uma equipe para inscrever.");
-      return;
-    }
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setCheckoutInfo(null);
+    setIsRegistering(true);
 
-    setIsRegisteringTeam(true);
     try {
       const result = await registerTeamInChampionshipAction({
         championshipId: championship.id,
@@ -357,50 +394,23 @@ export function ChampionshipDetailClient({
       });
 
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      const rawData = result.data as Record<string, unknown>;
-      const txObj =
-        rawData.transaction && typeof rawData.transaction === "object"
-          ? (rawData.transaction as Record<string, unknown>)
-          : null;
+      const txInfo = extractCheckoutData(
+        result.data,
+        `Inscrição • ${championship.name}`,
+        championship.registrationFeeCents
+      );
 
-      const transactionId =
-        typeof rawData.transactionId === "string"
-          ? rawData.transactionId
-          : typeof txObj?.id === "string"
-          ? txObj.id
-          : null;
-
-      const checkoutUrl =
-        typeof rawData.checkoutUrl === "string"
-          ? rawData.checkoutUrl
-          : typeof txObj?.checkoutUrl === "string"
-          ? txObj.checkoutUrl
-          : null;
-
-      const pixCode =
-        typeof rawData.pixCopyPaste === "string"
-          ? rawData.pixCopyPaste
-          : typeof rawData.pixQrCode === "string"
-          ? rawData.pixQrCode
-          : typeof txObj?.pixCopyPaste === "string"
-          ? txObj.pixCopyPaste
-          : null;
-
-      if (transactionId || checkoutUrl || pixCode) {
-        setRecentCheckoutInfo({
-          transactionId,
-          checkoutUrl,
-          pixCode,
-        });
-        setFeedbackSuccess(
-          "Pré-inscrição registrada! Conclua o pagamento da taxa abaixo para liberar a vaga."
+      if (txInfo) {
+        setCheckoutInfo(txInfo);
+        setSuccessMessage(
+          "Pré-inscrição registrada! Conclua o pagamento abaixo para liberar a aprovação da equipe."
         );
       } else {
-        setFeedbackSuccess(
+        setSuccessMessage(
           "Solicitação de inscrição enviada com sucesso! Aguarde a aprovação do organizador."
         );
       }
@@ -408,26 +418,25 @@ export function ChampionshipDetailClient({
       setRegistrationNotes("");
       router.refresh();
     } finally {
-      setIsRegisteringTeam(false);
+      setIsRegistering(false);
     }
   }
 
   async function handleConfirmMockPayment(transactionId: string) {
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
     setConfirmingTxId(transactionId);
 
     try {
       const result = await confirmMockPaymentAction({ transactionId });
-
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      setRecentCheckoutInfo(null);
-      setFeedbackSuccess(
-        "Pagamento confirmado! Sua inscrição agora aguarda aprovação final do organizador."
+      setCheckoutInfo(null);
+      setSuccessMessage(
+        "Pagamento confirmado com sucesso! Status atualizado automaticamente."
       );
       router.refresh();
     } finally {
@@ -435,12 +444,37 @@ export function ChampionshipDetailClient({
     }
   }
 
+  async function handlePublishChampionship() {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsUpdatingStatus(true);
+
+    try {
+      const result = await updateChampionshipAction({
+        championshipId: championship.id,
+        status: "OPEN_REGISTRATION",
+      });
+
+      if (!result.success) {
+        setErrorMessage(result.error);
+        return;
+      }
+
+      setSuccessMessage(
+        "Inscrições abertas! O campeonato foi publicado no feed da cidade."
+      );
+      router.refresh();
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
   async function handleReviewRegistration(
     registrationId: string,
     decision: "APPROVE" | "REJECT"
   ) {
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
     setReviewingRegId(registrationId);
 
     try {
@@ -450,13 +484,13 @@ export function ChampionshipDetailClient({
       });
 
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      setFeedbackSuccess(
+      setSuccessMessage(
         decision === "APPROVE"
-          ? "Equipe aprovada e confirmada no campeonato!"
+          ? "Equipe aprovada e confirmada no torneio."
           : "Inscrição recusada."
       );
       router.refresh();
@@ -465,59 +499,36 @@ export function ChampionshipDetailClient({
     }
   }
 
-  async function handleChangeChampionshipStatus(
-    status: "OPEN_REGISTRATION" | "CANCELLED"
-  ) {
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
-    setIsUpdatingStatus(true);
-
-    try {
-      const result = await updateChampionshipAction({
-        championshipId: championship.id,
-        status,
-      });
-
-      if (!result.success) {
-        setFeedbackError(result.error);
-        return;
-      }
-
-      setFeedbackSuccess(
-        status === "OPEN_REGISTRATION"
-          ? "Inscrições abertas e publicadas no feed!"
-          : "Campeonato cancelado."
-      );
-      router.refresh();
-    } finally {
-      setIsUpdatingStatus(false);
-    }
-  }
-
-  async function handleGenerateSchedule(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
+  async function handleGenerateSchedule() {
+    setErrorMessage(null);
+    setSuccessMessage(null);
     setIsGeneratingSchedule(true);
 
     try {
       const result = await generateChampionshipScheduleAction({
         championshipId: championship.id,
         groupCount:
-          championship.format === "GROUP_KNOCKOUT" ? groupCount : undefined,
-        roundRobinLegs,
+          championship.format === "GROUP_KNOCKOUT"
+            ? Number(groupCount)
+            : undefined,
+        roundRobinLegs:
+          championship.format === "LEAGUE" ||
+          championship.format === "GROUP_KNOCKOUT"
+            ? roundRobinLegs
+            : 1,
         includeThirdPlaceMatch,
         shuffleTeams,
       });
 
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      setFeedbackSuccess(
-        "Tabela de jogos e chaveamento gerados! O campeonato está oficialmente em andamento."
+      setSuccessMessage(
+        "Tabela e confrontos gerados com sucesso! O campeonato está em andamento."
       );
+      setActiveTab("matches");
       router.refresh();
     } finally {
       setIsGeneratingSchedule(false);
@@ -525,25 +536,26 @@ export function ChampionshipDetailClient({
   }
 
   async function handleAdvanceToKnockout() {
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
     setIsAdvancingKnockout(true);
 
     try {
       const result = await advanceGroupStageToKnockoutAction({
         championshipId: championship.id,
-        qualifiersPerGroup,
+        qualifiersPerGroup: Number(qualifiersPerGroup),
         includeThirdPlaceMatch,
       });
 
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      setFeedbackSuccess(
-        `Chaves eliminatórias geradas com ${result.data.qualifiedCount} equipes classificadas!`
+      setSuccessMessage(
+        `Fase eliminatória gerada com ${result.data.qualifiedCount} equipes classificadas!`
       );
+      setActiveTab("matches");
       router.refresh();
     } finally {
       setIsAdvancingKnockout(false);
@@ -551,172 +563,168 @@ export function ChampionshipDetailClient({
   }
 
   async function handleFinalizeChampionship() {
-    setFeedbackError(null);
-    setFeedbackSuccess(null);
-    setIsFinalizing(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsFinalizingChamp(true);
 
     try {
       const result = await finalizeChampionshipAction({
         championshipId: championship.id,
+        mvpPlayerId: null,
       });
 
       if (!result.success) {
-        setFeedbackError(result.error);
+        setErrorMessage(result.error);
         return;
       }
 
-      setFeedbackSuccess(
-        `Campeonato encerrado! ${result.data.championTeam.name} foi coroado campeão!`
+      setSuccessMessage(
+        "Campeonato encerrado oficialmente! Distintivos de campeão atribuídos ao elenco vencedor."
       );
       router.refresh();
     } finally {
-      setIsFinalizing(false);
+      setIsFinalizingChamp(false);
+    }
+  }
+
+  async function handleCreateBoost() {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setCheckoutInfo(null);
+    setIsCreatingBoost(true);
+
+    try {
+      const result = await createBoostCampaignAction({
+        targetType: "CHAMPIONSHIP",
+        championshipId: championship.id,
+        venueId: null,
+        durationDays: Number(boostDays),
+        paymentMethod: boostPaymentMethod,
+      });
+
+      if (!result.success) {
+        setErrorMessage(result.error);
+        return;
+      }
+
+      const txInfo = extractCheckoutData(
+        result.data,
+        `Impulsionamento (${boostDays} dias) • ${championship.name}`,
+        boostDays * 1990
+      );
+
+      if (txInfo) {
+        setCheckoutInfo(txInfo);
+        setSuccessMessage(
+          "Campanha de destaque criada! Confirme o pagamento para fixar o torneio no topo da região."
+        );
+      } else {
+        setSuccessMessage("Campanha de impulsionamento ativada com sucesso!");
+      }
+
+      router.refresh();
+    } finally {
+      setIsCreatingBoost(false);
+    }
+  }
+
+  async function handleCopyPix(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedPix(true);
+      setTimeout(() => setCopiedPix(false), 2500);
+    } catch {
+      // Ignora falha de clipboard em contextos sem permissão
     }
   }
 
   function renderStandingsTable(
-    rows: ChampionshipStandingItem[],
-    title?: string
+    title: string,
+    rows: ChampionshipStandingItem[]
   ) {
     return (
-      <Card key={title ?? "geral"}>
-        {title && (
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">{title}</CardTitle>
-          </CardHeader>
-        )}
-        <CardContent className="overflow-x-auto pt-4">
-          <table className="w-full min-w-[540px] text-left text-xs">
-            <thead>
-              <tr className="border-b text-muted-foreground">
-                <th className="py-2 pr-2 font-semibold">#</th>
-                <th className="py-2 pr-3 font-semibold">Equipe</th>
-                <th className="px-2 py-2 text-center font-bold text-foreground">
-                  P
-                </th>
-                <th className="px-2 py-2 text-center font-semibold">J</th>
-                <th className="px-2 py-2 text-center font-semibold">V</th>
-                <th className="px-2 py-2 text-center font-semibold">E</th>
-                <th className="px-2 py-2 text-center font-semibold">D</th>
-                <th className="px-2 py-2 text-center font-semibold">GP</th>
-                <th className="px-2 py-2 text-center font-semibold">GC</th>
-                <th className="px-2 py-2 text-center font-semibold">SG</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((row) => (
-                <tr key={row.id} className="hover:bg-muted/30">
-                  <td className="py-2.5 pr-2 font-mono font-bold">
-                    {row.rank}º
-                  </td>
-                  <td className="py-2.5 pr-3">
-                    <Link
-                      href={`/teams/${row.team.id}`}
-                      className="font-semibold hover:underline"
-                    >
-                      {row.team.name}
-                    </Link>
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono font-bold text-primary">
-                    {row.points}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.played}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.won}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.drawn}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.lost}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.goalsFor}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.goalsAgainst}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono">
-                    {row.goalDifference > 0
-                      ? `+${row.goalDifference}`
-                      : row.goalDifference}
-                  </td>
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{title}</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-left text-xs">
+              <thead className="border-y bg-muted/40 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">#</th>
+                  <th className="px-4 py-2.5 font-semibold">Equipe</th>
+                  <th className="px-2.5 py-2.5 text-center font-bold text-foreground">
+                    PTS
+                  </th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">J</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">V</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">E</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">D</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">GP</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">GC</th>
+                  <th className="px-2.5 py-2.5 text-center font-semibold">SG</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {rows.map((row, idx) => (
+                  <tr key={row.id} className="hover:bg-muted/20">
+                    <td className="px-4 py-2.5 font-mono font-bold">
+                      {row.rank > 0 ? row.rank : idx + 1}º
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Link
+                        href={`/teams/${row.team.id}`}
+                        className="flex items-center gap-2 font-semibold hover:underline"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted text-[10px] font-bold text-primary">
+                          {row.team.logoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={row.team.logoUrl}
+                              alt={row.team.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            row.team.name.slice(0, 2).toUpperCase()
+                          )}
+                        </span>
+                        <span>{row.team.name}</span>
+                      </Link>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono text-sm font-extrabold text-primary">
+                      {row.points}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.played}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.won}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.drawn}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.lost}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.goalsFor}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono">
+                      {row.goalsAgainst}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center font-mono font-semibold">
+                      {row.goalDifference > 0
+                        ? `+${row.goalDifference}`
+                        : row.goalDifference}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </CardContent>
       </Card>
-    );
-  }
-
-  function renderMatchCard(match: ChampionshipMatchItem) {
-    const hasPenalties =
-      match.homePenaltyScore !== null && match.awayPenaltyScore !== null;
-
-    return (
-      <div
-        key={match.id}
-        className="flex flex-col justify-between gap-2 rounded-lg border bg-background p-3 text-xs sm:flex-row sm:items-center"
-      >
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {match.bracketStage && (
-              <Badge variant="secondary" className="text-[10px]">
-                {BRACKET_STAGE_LABELS[match.bracketStage] ?? match.bracketStage}
-              </Badge>
-            )}
-            {match.group && (
-              <Badge variant="outline" className="text-[10px]">
-                {match.group.name}
-              </Badge>
-            )}
-            {typeof match.roundNumber === "number" && (
-              <span className="text-[11px] text-muted-foreground">
-                Rodada {match.roundNumber}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
-            <span>{match.homeTeam?.name ?? "A definir"}</span>
-            <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs">
-              {match.homeScore ?? "-"} x {match.awayScore ?? "-"}
-              {hasPenalties
-                ? ` (${match.homePenaltyScore}x${match.awayPenaltyScore} pên.)`
-                : ""}
-            </span>
-            <span>{match.awayTeam?.name ?? "A definir"}</span>
-          </div>
-
-          <p className="text-[11px] text-muted-foreground">
-            {formatDateTime(match.scheduledAt)}
-            {match.venue ? ` • ${match.venue.name}` : ""}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
-          <Badge
-            variant={
-              match.status === "FINISHED" || match.status === "WO"
-                ? "secondary"
-                : "default"
-            }
-            className="text-[10px]"
-          >
-            {MATCH_STATUS_LABELS[match.status] ?? match.status}
-          </Badge>
-
-          <Link
-            href={`/matches/${match.id}`}
-            className="font-semibold text-primary hover:underline"
-          >
-            Súmula →
-          </Link>
-        </div>
-      </div>
     );
   }
 
@@ -735,31 +743,123 @@ export function ChampionshipDetailClient({
         </Link>
       </div>
 
-      {/* Alertas */}
-      {feedbackError && (
+      {/* Alertas e Feedbacks */}
+      {errorMessage && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{feedbackError}</span>
+          <span>{errorMessage}</span>
         </div>
       )}
 
-      {feedbackSuccess && (
+      {successMessage && (
         <div
           role="status"
           className="flex items-start gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{feedbackSuccess}</span>
+          <span>{successMessage}</span>
         </div>
       )}
 
-      {/* Cabeçalho Principal do Campeonato */}
+      {/* Checkout / Pagamento Pix Pendente */}
+      {checkoutInfo && (
+        <Card className="border-amber-500/60 bg-amber-500/5">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-amber-600" />
+                <CardTitle className="text-base">{checkoutInfo.title}</CardTitle>
+              </div>
+              <Badge variant="outline" className="font-mono font-bold">
+                {formatCurrencyBRL(checkoutInfo.grossAmountCents)}
+              </Badge>
+            </div>
+            <CardDescription>
+              Utilize o código Pix Copia e Cola abaixo ou confirme a liquidação
+              de teste para ativar imediatamente.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {checkoutInfo.pixCopyPaste && (
+              <div className="flex items-center gap-2">
+                <Input
+                  readOnly
+                  value={checkoutInfo.pixCopyPaste}
+                  className="font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleCopyPix(checkoutInfo.pixCopyPaste!)}
+                  className="shrink-0 gap-1.5"
+                >
+                  {copiedPix ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copiar Pix</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+
+          <CardFooter className="flex flex-wrap justify-between gap-2 border-t pt-3">
+            {checkoutInfo.checkoutUrl ? (
+              <a
+                href={checkoutInfo.checkoutUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "font-semibold"
+                )}
+              >
+                Abrir Fatura Externa
+              </a>
+            ) : (
+              <span />
+            )}
+
+            <Button
+              type="button"
+              size="sm"
+              disabled={confirmingTxId === checkoutInfo.transactionId}
+              onClick={() =>
+                handleConfirmMockPayment(checkoutInfo.transactionId)
+              }
+              className="gap-1.5 font-semibold"
+            >
+              {confirmingTxId === checkoutInfo.transactionId ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Confirmando...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Confirmar Pagamento (Ambiente Teste)</span>
+                </>
+              )}
+            </Button>
+          </CardFooter>
+        </Card>
+      )}
+
+      {/* Cabeçalho do Campeonato */}
       <Card className="overflow-hidden">
         {championship.bannerUrl && (
-          <div className="h-44 w-full overflow-hidden border-b bg-muted">
+          <div className="h-44 w-full overflow-hidden border-b bg-muted sm:h-56">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={championship.bannerUrl}
@@ -769,214 +869,173 @@ export function ChampionshipDetailClient({
           </div>
         )}
 
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+        <CardHeader className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="default">{championship.sport.name}</Badge>
+              <Badge variant="secondary">
+                {FORMAT_LABELS[championship.format] ?? championship.format}
+              </Badge>
               <Badge
                 variant={
                   championship.status === "OPEN_REGISTRATION"
                     ? "default"
-                    : "secondary"
+                    : "outline"
                 }
               >
                 {STATUS_LABELS[championship.status] ?? championship.status}
               </Badge>
-              <Badge variant="outline">{championship.sport.name}</Badge>
-              <Badge variant="outline">
-                {FORMAT_LABELS[championship.format] ?? championship.format}
-              </Badge>
-              {isOrganizer && (
-                <Badge className="gap-1">
-                  <Crown className="h-3 w-3" />
-                  <span>Organizador</span>
-                </Badge>
-              )}
             </div>
 
-            <CardTitle className="text-2xl font-bold tracking-tight">
+            <span className="text-xs text-muted-foreground">
+              Organizado por{" "}
+              <Link
+                href={`/profile/${championship.organizer.id}`}
+                className="font-semibold text-foreground hover:underline"
+              >
+                {championship.organizer.fullName}
+              </Link>
+            </span>
+          </div>
+
+          <div>
+            <CardTitle className="text-2xl font-extrabold tracking-tight sm:text-3xl">
               {championship.name}
             </CardTitle>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5 text-primary" />
-                {championship.city}/{championship.state}
-                {championship.venue ? ` • ${championship.venue.name}` : ""}
-              </span>
-              <span>•</span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5 text-primary" />
-                {approvedRegistrations.length}/{championship.maxTeams} equipes
-                confirmadas (mín. {championship.minTeams})
-              </span>
-              <span>•</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                <Wallet className="h-3.5 w-3.5 text-primary" />
-                Taxa: {formatCurrencyBRL(championship.registrationFeeCents)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5 text-primary" />
-                Inscrições até{" "}
-                {formatDateTime(championship.registrationDeadline)}
-              </span>
-              <span>•</span>
-              <span>Início: {formatDateTime(championship.startDate)}</span>
-              {championship.prizePoolDescription && (
-                <>
-                  <span>•</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
-                    <Award className="h-3.5 w-3.5" />
-                    Premiação: {championship.prizePoolDescription}
-                  </span>
-                </>
-              )}
-            </div>
-
             {championship.description && (
-              <p className="max-w-3xl pt-1 text-sm text-muted-foreground">
+              <CardDescription className="mt-2 whitespace-pre-line text-sm">
                 {championship.description}
-              </p>
+              </CardDescription>
             )}
           </div>
 
-          {isOrganizer && championship.status === "DRAFT" && (
-            <Button
-              type="button"
-              onClick={() =>
-                handleChangeChampionshipStatus("OPEN_REGISTRATION")
-              }
-              disabled={isUpdatingStatus}
-              className="shrink-0 gap-1.5 font-semibold"
-            >
-              {isUpdatingStatus ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              <span>Abrir Inscrições</span>
-            </Button>
+          <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex items-start gap-2">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div>
+                <p className="font-semibold text-foreground">Localização</p>
+                <p className="text-muted-foreground">
+                  {championship.city}/{championship.state}
+                  {championship.venue ? ` • ${championship.venue.name}` : ""}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div>
+                <p className="font-semibold text-foreground">Calendário</p>
+                <p className="text-muted-foreground">
+                  Início: {formatDate(championship.startDate)}
+                  <br />
+                  Inscrições até: {formatDate(championship.registrationDeadline)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div>
+                <p className="font-semibold text-foreground">Vagas</p>
+                <p className="text-muted-foreground">
+                  {approvedRegistrations.length}/{championship.maxTeams}{" "}
+                  equipes confirmadas (mín. {championship.minTeams})
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div>
+                <p className="font-semibold text-foreground">
+                  Inscrição & Premiação
+                </p>
+                <p className="text-muted-foreground">
+                  Taxa: {formatCurrencyBRL(championship.registrationFeeCents)}
+                  {championship.prizePoolDescription
+                    ? ` • ${championship.prizePoolDescription}`
+                    : ""}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {championship.mvpPlayer && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              <Award className="h-4 w-4 shrink-0" />
+              <span>
+                Craque / MVP Oficial do Campeonato:{" "}
+                <Link
+                  href={`/profile/${championship.mvpPlayer.id}`}
+                  className="underline"
+                >
+                  {championship.mvpPlayer.fullName} (@
+                  {championship.mvpPlayer.username})
+                </Link>
+              </span>
+            </div>
           )}
         </CardHeader>
-
-        {championship.status === "FINISHED" && championship.mvpPlayer && (
-          <CardContent className="border-t bg-amber-500/5 pt-4">
-            <div className="flex items-center gap-2 text-sm">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              <span className="font-semibold">MVP do Campeonato:</span>
-              <Link
-                href={`/profile/${championship.mvpPlayer.id}`}
-                className="font-bold text-primary hover:underline"
-              >
-                {championship.mvpPlayer.fullName} (@
-                {championship.mvpPlayer.username})
-              </Link>
-            </div>
-          </CardContent>
-        )}
       </Card>
 
-      {/* Card de Pagamentos Pendentes do Usuário Logado */}
-      {(recentCheckoutInfo || myPendingPayments.length > 0) && (
-        <Card className="border-amber-500/40 bg-amber-500/5">
-          <CardHeader className="pb-2">
+      {/* Pagamentos Pendentes do Usuário Logado */}
+      {viewerPendingPaymentRegs.length > 0 && (
+        <Card className="border-amber-500/50 bg-amber-500/5">
+          <CardHeader className="pb-3">
             <CardTitle className="text-base">
-              Pagamento Pendente de Inscrição
+              Inscrições Aguardando Confirmação de Pagamento
             </CardTitle>
-            <CardDescription>
-              Conclua o pagamento da taxa de inscrição para enviar sua equipe à
-              fila de aprovação do organizador.
-            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 text-xs">
-            {recentCheckoutInfo?.pixCode && (
-              <div className="space-y-1">
-                <Label className="text-xs">Código Pix Copia e Cola</Label>
-                <Input
-                  readOnly
-                  value={recentCheckoutInfo.pixCode}
-                  className="font-mono text-xs"
-                />
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              {recentCheckoutInfo?.checkoutUrl && (
-                <a
-                  href={recentCheckoutInfo.checkoutUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" })
-                  )}
-                >
-                  Abrir Link de Checkout
-                </a>
-              )}
-
-              {recentCheckoutInfo?.transactionId && (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={
-                    confirmingTxId === recentCheckoutInfo.transactionId
-                  }
-                  onClick={() =>
-                    handleConfirmMockPayment(recentCheckoutInfo.transactionId!)
-                  }
-                  className="gap-1.5 font-semibold"
-                >
-                  {confirmingTxId === recentCheckoutInfo.transactionId ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                  <span>Confirmar Pagamento (Ambiente Teste)</span>
-                </Button>
-              )}
-
-              {!recentCheckoutInfo?.transactionId &&
-                myPendingPayments.map(
-                  (reg) =>
-                    reg.pendingTransactionId && (
-                      <Button
-                        key={reg.id}
-                        type="button"
-                        size="sm"
-                        disabled={confirmingTxId === reg.pendingTransactionId}
-                        onClick={() =>
-                          handleConfirmMockPayment(reg.pendingTransactionId!)
-                        }
-                        className="gap-1.5 font-semibold"
-                      >
-                        {confirmingTxId === reg.pendingTransactionId ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                        <span>
-                          Confirmar Pagamento • {reg.team.name} (Teste)
-                        </span>
-                      </Button>
-                    )
+          <CardContent className="space-y-2">
+            {viewerPendingPaymentRegs.map((reg) => (
+              <div
+                key={reg.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-3 text-xs"
+              >
+                <div>
+                  <p className="font-bold">{reg.team.name}</p>
+                  <p className="text-muted-foreground">
+                    Taxa:{" "}
+                    {formatCurrencyBRL(championship.registrationFeeCents)}
+                  </p>
+                </div>
+                {reg.pendingTransactionId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={confirmingTxId === reg.pendingTransactionId}
+                    onClick={() =>
+                      handleConfirmMockPayment(reg.pendingTransactionId!)
+                    }
+                    className="gap-1.5 font-semibold"
+                  >
+                    {confirmingTxId === reg.pendingTransactionId ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>Confirmar Pagamento</span>
+                  </Button>
                 )}
-            </div>
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}
 
-      {/* Formulário de Inscrição de Equipe (Capitão Visitante) */}
-      {canRegisterTeam && (
+      {/* Card de Inscrição de Equipe (Para Capitães) */}
+      {isRegistrationOpen && eligibleCaptainTeams.length > 0 && (
         <Card className="border-primary/40">
           <form onSubmit={handleRegisterTeam}>
             <CardHeader>
-              <CardTitle className="text-lg">
-                Inscrever Minha Equipe neste Campeonato
-              </CardTitle>
+              <div className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-primary" />
+                <CardTitle className="text-lg">
+                  Inscrever Minha Equipe neste Campeonato
+                </CardTitle>
+              </div>
               <CardDescription>
-                Selecione uma de suas equipes de{" "}
+                Selecione uma das suas equipes da modalidade{" "}
                 <strong>{championship.sport.name}</strong> para disputar o
                 torneio.
               </CardDescription>
@@ -984,12 +1043,12 @@ export function ChampionshipDetailClient({
 
             <CardContent className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label htmlFor="selectedTeamId">Equipe *</Label>
+                <Label htmlFor="registerTeamId">Equipe Elegível *</Label>
                 <select
-                  id="selectedTeamId"
+                  id="registerTeamId"
                   value={selectedTeamId}
                   onChange={(e) => setSelectedTeamId(e.target.value)}
-                  disabled={isRegisteringTeam}
+                  disabled={isRegistering}
                   className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                 >
                   {eligibleCaptainTeams.map((team) => (
@@ -1007,9 +1066,11 @@ export function ChampionshipDetailClient({
                     id="paymentMethod"
                     value={paymentMethod}
                     onChange={(e) =>
-                      setPaymentMethod(e.target.value as "PIX" | "CREDIT_CARD")
+                      setPaymentMethod(
+                        e.target.value as "PIX" | "CREDIT_CARD"
+                      )
                     }
-                    disabled={isRegisteringTeam}
+                    disabled={isRegistering}
                     className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                   >
                     <option value="PIX">Pix Instantâneo</option>
@@ -1018,57 +1079,52 @@ export function ChampionshipDetailClient({
                 </div>
               )}
 
-              <div
-                className={
-                  championship.registrationFeeCents > 0
-                    ? "space-y-1.5"
-                    : "space-y-1.5 sm:col-span-2"
-                }
-              >
+              <div className="space-y-1.5">
                 <Label htmlFor="registrationNotes">
-                  Observações ao Organizador (Opcional)
+                  Observação ao Organizador (Opcional)
                 </Label>
                 <Input
                   id="registrationNotes"
-                  placeholder="Ex.: Restrição de horário aos sábados..."
+                  placeholder="Ex.: Uniforme principal azul..."
                   value={registrationNotes}
                   onChange={(e) => setRegistrationNotes(e.target.value)}
                   maxLength={300}
-                  disabled={isRegisteringTeam}
-                  className="h-9 text-sm"
+                  disabled={isRegistering}
                 />
               </div>
 
               {championship.registrationFeeCents > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3 text-xs sm:col-span-3">
-                  <p className="font-semibold text-foreground">
-                    Resumo da Taxa de Inscrição:{" "}
+                <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground sm:col-span-3">
+                  Valor total da inscrição:{" "}
+                  <strong className="text-foreground">
                     {formatCurrencyBRL(feeBreakdown.grossAmountCents)}
-                  </p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    Inclui taxa administrativa da plataforma (
-                    {feeBreakdown.feePercent}% ={" "}
-                    {formatCurrencyBRL(feeBreakdown.platformFeeCents)}).
-                  </p>
+                  </strong>{" "}
+                  (inclui taxa de serviço da plataforma de{" "}
+                  {formatCurrencyBRL(feeBreakdown.platformFeeCents)} —{" "}
+                  {feeBreakdown.feePercent}%).
                 </div>
               )}
             </CardContent>
 
-            <CardFooter className="justify-end">
+            <CardFooter className="justify-end border-t pt-4">
               <Button
                 type="submit"
-                disabled={isRegisteringTeam || !selectedTeamId}
+                disabled={isRegistering || !selectedTeamId}
                 className="gap-1.5 font-semibold"
               >
-                {isRegisteringTeam ? (
+                {isRegistering ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Processando Inscrição...</span>
                   </>
                 ) : (
                   <>
-                    <Trophy className="h-4 w-4" />
-                    <span>Confirmar Inscrição</span>
+                    <Shield className="h-4 w-4" />
+                    <span>
+                      {championship.registrationFeeCents > 0
+                        ? "Confirmar Inscrição e Gerar Pagamento"
+                        : "Confirmar Inscrição Gratuita"}
+                    </span>
                   </>
                 )}
               </Button>
@@ -1077,418 +1133,656 @@ export function ChampionshipDetailClient({
         </Card>
       )}
 
-      {/* Painel de Operação do Organizador */}
-      {isOrganizer && (
-        <Card className="border-primary/40 bg-primary/[0.02]">
-          <CardHeader>
-            <CardTitle className="text-lg">Painel do Organizador</CardTitle>
-            <CardDescription>
-              Aprove equipes inscritas, gere a tabela de jogos e conduza o
-              encerramento do campeonato.
-            </CardDescription>
-          </CardHeader>
+      {/* Navegação por Abas */}
+      <div className="flex flex-wrap gap-2 border-b pb-3">
+        <Button
+          type="button"
+          size="sm"
+          variant={activeTab === "standings" ? "default" : "outline"}
+          onClick={() => setActiveTab("standings")}
+          className="gap-1.5"
+        >
+          <Trophy className="h-3.5 w-3.5" />
+          <span>Classificação</span>
+        </Button>
 
-          <CardContent className="space-y-6">
-            {/* Inscrições Pendentes */}
-            {pendingRegistrations.length > 0 && (
-              <div className="space-y-2.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Inscrições Pendentes ({pendingRegistrations.length})
-                </p>
-                <div className="space-y-2">
-                  {pendingRegistrations.map((reg) => {
-                    const isBusy = reviewingRegId === reg.id;
-                    const awaitingPayment = reg.status === "PENDING_PAYMENT";
+        <Button
+          type="button"
+          size="sm"
+          variant={activeTab === "matches" ? "default" : "outline"}
+          onClick={() => setActiveTab("matches")}
+          className="gap-1.5"
+        >
+          <Swords className="h-3.5 w-3.5" />
+          <span>Jogos & Chaves ({championship.matches.length})</span>
+        </Button>
 
-                    return (
-                      <div
-                        key={reg.id}
-                        className="flex flex-col justify-between gap-3 rounded-lg border bg-background p-3 text-xs sm:flex-row sm:items-center"
+        <Button
+          type="button"
+          size="sm"
+          variant={activeTab === "teams" ? "default" : "outline"}
+          onClick={() => setActiveTab("teams")}
+          className="gap-1.5"
+        >
+          <Users className="h-3.5 w-3.5" />
+          <span>Equipes ({approvedRegistrations.length})</span>
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          variant={activeTab === "rules" ? "default" : "outline"}
+          onClick={() => setActiveTab("rules")}
+          className="gap-1.5"
+        >
+          <FileText className="h-3.5 w-3.5" />
+          <span>Regulamento</span>
+        </Button>
+
+        {isOrganizer && (
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "manage" ? "default" : "secondary"}
+            onClick={() => setActiveTab("manage")}
+            className="gap-1.5 font-semibold"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span>
+              Gerenciar Torneio
+              {pendingApprovalRegistrations.length > 0
+                ? ` (${pendingApprovalRegistrations.length})`
+                : ""}
+            </span>
+          </Button>
+        )}
+      </div>
+
+      {/* ABA 1: CLASSIFICAÇÃO */}
+      {activeTab === "standings" && (
+        <div className="space-y-5">
+          {championship.standings.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                A tabela de classificação será exibida assim que o organizador
+                gerar os confrontos do campeonato.
+              </CardContent>
+            </Card>
+          ) : championship.groups.length > 0 ? (
+            championship.groups.map((group) => {
+              const groupRows = championship.standings.filter(
+                (s) => s.groupId === group.id
+              );
+              return (
+                <div key={group.id}>
+                  {renderStandingsTable(group.name, groupRows)}
+                </div>
+              );
+            })
+          ) : (
+            renderStandingsTable(
+              "Classificação Geral",
+              championship.standings
+            )
+          )}
+        </div>
+      )}
+
+      {/* ABA 2: JOGOS E CHAVEAMENTO */}
+      {activeTab === "matches" && (
+        <div className="space-y-4">
+          {championship.matches.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                Nenhuma partida gerada até o momento.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {championship.matches.map((match) => (
+                <Card key={match.id} className="flex flex-col justify-between">
+                  <CardHeader className="pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {match.group && (
+                          <Badge variant="secondary">{match.group.name}</Badge>
+                        )}
+                        {match.bracketStage && (
+                          <Badge variant="outline">
+                            {BRACKET_STAGE_LABELS[match.bracketStage] ??
+                              match.bracketStage}
+                          </Badge>
+                        )}
+                        {typeof match.roundNumber === "number" && (
+                          <span className="text-muted-foreground">
+                            Rodada {match.roundNumber}
+                          </span>
+                        )}
+                      </div>
+
+                      <Badge
+                        variant={
+                          match.status === "FINISHED" ? "secondary" : "default"
+                        }
+                        className="text-[11px]"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
+                        {MATCH_STATUS_LABELS[match.status] ?? match.status}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="py-3">
+                    <div className="grid grid-cols-3 items-center gap-2 text-center">
+                      <div className="truncate text-sm font-bold">
+                        {match.homeTeam?.name ?? "A definir"}
+                      </div>
+
+                      <div className="rounded-lg border bg-muted/30 px-2.5 py-1.5 font-mono text-base font-extrabold">
+                        {match.homeScore ?? "-"} x {match.awayScore ?? "-"}
+                        {match.homePenaltyScore !== null &&
+                          match.awayPenaltyScore !== null && (
+                            <span className="block text-[10px] font-normal text-primary">
+                              ({match.homePenaltyScore} x{" "}
+                              {match.awayPenaltyScore} pên.)
+                            </span>
+                          )}
+                      </div>
+
+                      <div className="truncate text-sm font-bold">
+                        {match.awayTeam?.name ?? "A definir"}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span>{formatDate(match.scheduledAt, true)}</span>
+                      {match.venue && <span>{match.venue.name}</span>}
+                    </div>
+                  </CardContent>
+
+                  <CardFooter className="border-t pt-2.5">
+                    <Link
+                      href={`/matches/${match.id}`}
+                      className={cn(
+                        buttonVariants({
+                          variant:
+                            isOrganizer && match.status !== "FINISHED"
+                              ? "default"
+                              : "outline",
+                          size: "sm",
+                        }),
+                        "w-full gap-1.5 text-xs font-semibold"
+                      )}
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      <span>
+                        {isOrganizer && match.status !== "FINISHED"
+                          ? "Lançar Súmula / Placar"
+                          : "Ver Detalhes e Súmula"}
+                      </span>
+                    </Link>
+                  </CardFooter>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ABA 3: EQUIPES INSCRITAS */}
+      {activeTab === "teams" && (
+        <div className="space-y-4">
+          {championship.registrations.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                Nenhuma equipe inscrita até o momento.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {championship.registrations.map((reg) => {
+                const statusMeta = REGISTRATION_STATUS_META[reg.status] ?? {
+                  label: reg.status,
+                  variant: "outline" as const,
+                };
+
+                return (
+                  <Card key={reg.id}>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted text-xs font-bold text-primary">
+                            {reg.team.logoUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={reg.team.logoUrl}
+                                alt={reg.team.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              reg.team.name.slice(0, 2).toUpperCase()
+                            )}
+                          </div>
+                          <div>
                             <Link
                               href={`/teams/${reg.team.id}`}
                               className="text-sm font-bold hover:underline"
                             >
                               {reg.team.name}
                             </Link>
-                            <Badge variant="outline" className="text-[10px]">
-                              {REGISTRATION_STATUS_LABELS[reg.status] ??
-                                reg.status}
-                            </Badge>
+                            <p className="text-xs text-muted-foreground">
+                              {reg.team.city}/{reg.team.state} •{" "}
+                              {reg.team.ratingPoints} pts
+                            </p>
                           </div>
-                          <p className="text-muted-foreground">
-                            {reg.team.city}/{reg.team.state} •{" "}
-                            {reg.team.ratingPoints} pts
-                            {reg.notes ? ` • “${reg.notes}”` : ""}
-                          </p>
                         </div>
-
-                        {!awaitingPayment && (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={isBusy}
-                              onClick={() =>
-                                handleReviewRegistration(reg.id, "APPROVE")
-                              }
-                              className="gap-1 font-semibold"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Check className="h-3.5 w-3.5" />
-                              )}
-                              <span>Aprovar</span>
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={isBusy}
-                              onClick={() =>
-                                handleReviewRegistration(reg.id, "REJECT")
-                              }
-                              className="gap-1"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              <span>Recusar</span>
-                            </Button>
-                          </div>
-                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    </CardHeader>
+
+                    <CardContent className="flex flex-wrap items-center gap-1.5 pt-0">
+                      <Badge variant={statusMeta.variant} className="text-xs">
+                        {statusMeta.label}
+                      </Badge>
+                      {reg.team.isUniversityAthletic && (
+                        <Badge variant="outline" className="text-xs">
+                          Atlética
+                        </Badge>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ABA 4: REGULAMENTO */}
+      {activeTab === "rules" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">
+              Regulamento e Critérios de Pontuação
+            </CardTitle>
+            <CardDescription>
+              Vitória: <strong>{championship.pointsWin} pts</strong> • Empate:{" "}
+              <strong>{championship.pointsDraw} pts</strong> • Derrota:{" "}
+              <strong>{championship.pointsLoss} pts</strong>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {championship.rulesText ? (
+              <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                {championship.rulesText}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                O organizador ainda não adicionou um texto detalhado de
+                regulamento para este campeonato.
+              </p>
             )}
+          </CardContent>
+        </Card>
+      )}
 
-            {/* Gerador de Tabela e Chaves */}
-            {canGenerateSchedule && (
-              <form
-                onSubmit={handleGenerateSchedule}
-                className="space-y-4 rounded-lg border bg-background p-4"
-              >
-                <div>
-                  <p className="text-sm font-bold">
-                    Gerar Tabela de Jogos e Iniciar Campeonato
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {approvedRegistrations.length} equipes aprovadas prontas
-                    para sorteio/chaveamento.
-                  </p>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {championship.format === "GROUP_KNOCKOUT" && (
-                    <div className="space-y-1">
-                      <Label htmlFor="groupCount" className="text-xs">
-                        Quantidade de Grupos
-                      </Label>
-                      <Input
-                        id="groupCount"
-                        type="number"
-                        min={2}
-                        max={16}
-                        value={groupCount}
-                        onChange={(e) => setGroupCount(Number(e.target.value))}
-                        disabled={isGeneratingSchedule}
-                        className="h-8 text-xs"
-                      />
-                    </div>
+      {/* ABA 5: PAINEL DO ORGANIZADOR */}
+      {activeTab === "manage" && isOrganizer && (
+        <div className="space-y-6">
+          {/* Publicar Rascunho */}
+          {championship.status === "DRAFT" && (
+            <Card className="border-primary/40">
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Publicar Campeonato e Abrir Inscrições
+                </CardTitle>
+                <CardDescription>
+                  Este torneio ainda está salvo como rascunho. Publique-o para
+                  permitir que capitães inscrevam suas equipes.
+                </CardDescription>
+              </CardHeader>
+              <CardFooter>
+                <Button
+                  type="button"
+                  disabled={isUpdatingStatus}
+                  onClick={handlePublishChampionship}
+                  className="gap-1.5 font-semibold"
+                >
+                  {isUpdatingStatus ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
                   )}
+                  <span>Abrir Inscrições Agora</span>
+                </Button>
+              </CardFooter>
+            </Card>
+          )}
 
-                  {(championship.format === "LEAGUE" ||
-                    championship.format === "GROUP_KNOCKOUT") && (
-                    <div className="space-y-1">
-                      <Label htmlFor="roundRobinLegs" className="text-xs">
-                        Turnos da Fase de Liga/Grupos
-                      </Label>
-                      <select
-                        id="roundRobinLegs"
-                        value={roundRobinLegs}
-                        onChange={(e) =>
-                          setRoundRobinLegs(Number(e.target.value) as 1 | 2)
+          {/* Aprovação de Inscrições */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Análise de Inscrições ({pendingApprovalRegistrations.length}{" "}
+                pendentes)
+              </CardTitle>
+              <CardDescription>
+                Aprove ou recuse as equipes inscritas antes de gerar a tabela
+                oficial.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {pendingApprovalRegistrations.length === 0 ? (
+                <p className="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+                  Nenhuma inscrição aguardando análise no momento.
+                </p>
+              ) : (
+                pendingApprovalRegistrations.map((reg) => (
+                  <div
+                    key={reg.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3.5"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-bold">{reg.team.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {reg.team.city}/{reg.team.state} • Rating{" "}
+                        {reg.team.ratingPoints}
+                        {reg.notes ? ` • Obs.: "${reg.notes}"` : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={reviewingRegId === reg.id}
+                        onClick={() =>
+                          handleReviewRegistration(reg.id, "APPROVE")
                         }
-                        disabled={isGeneratingSchedule}
-                        className="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                        className="gap-1 font-semibold"
                       >
-                        <option value={1}>Turno Único</option>
-                        <option value={2}>Turno e Returno</option>
-                      </select>
-                    </div>
-                  )}
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Aprovar</span>
+                      </Button>
 
-                  <div className="flex flex-col justify-center gap-2 pt-2 text-xs">
-                    <label className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={reviewingRegId === reg.id}
+                        onClick={() =>
+                          handleReviewRegistration(reg.id, "REJECT")
+                        }
+                        className="gap-1 font-semibold"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Recusar</span>
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Geração de Tabela e Chaves */}
+          {championship.status === "OPEN_REGISTRATION" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Gerar Tabela e Iniciar Campeonato
+                </CardTitle>
+                <CardDescription>
+                  Equipes aprovadas:{" "}
+                  <strong>
+                    {approvedRegistrations.length} / {championship.maxTeams}
+                  </strong>{" "}
+                  (mínimo exigido: {championship.minTeams}).
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                {championship.format === "GROUP_KNOCKOUT" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="groupCount">Número de Grupos</Label>
+                    <Input
+                      id="groupCount"
+                      type="number"
+                      min={2}
+                      max={8}
+                      value={groupCount}
+                      onChange={(e) => setGroupCount(Number(e.target.value))}
+                      disabled={isGeneratingSchedule}
+                    />
+                  </div>
+                )}
+
+                {(championship.format === "LEAGUE" ||
+                  championship.format === "GROUP_KNOCKOUT") && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="roundRobinLegs">Turnos</Label>
+                    <select
+                      id="roundRobinLegs"
+                      value={roundRobinLegs}
+                      onChange={(e) =>
+                        setRoundRobinLegs(Number(e.target.value) as 1 | 2)
+                      }
+                      disabled={isGeneratingSchedule}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                    >
+                      <option value={1}>Turno Único (Ida)</option>
+                      <option value={2}>Turno e Returno (Ida e Volta)</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="flex flex-col justify-center gap-2 text-xs sm:col-span-2">
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={shuffleTeams}
+                      onChange={(e) => setShuffleTeams(e.target.checked)}
+                      disabled={isGeneratingSchedule}
+                    />
+                    <span>Sortear cabeças de chave aleatoriamente</span>
+                  </label>
+
+                  {championship.format !== "LEAGUE" && (
+                    <label className="flex cursor-pointer items-center gap-2 font-medium">
                       <input
                         type="checkbox"
-                        checked={shuffleTeams}
-                        onChange={(e) => setShuffleTeams(e.target.checked)}
+                        checked={includeThirdPlaceMatch}
+                        onChange={(e) =>
+                          setIncludeThirdPlaceMatch(e.target.checked)
+                        }
                         disabled={isGeneratingSchedule}
                       />
-                      <span>Sortear ordem das equipes</span>
+                      <span>Incluir disputa de 3º lugar no mata-mata</span>
                     </label>
-
-                    {championship.format !== "LEAGUE" && (
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={includeThirdPlaceMatch}
-                          onChange={(e) =>
-                            setIncludeThirdPlaceMatch(e.target.checked)
-                          }
-                          disabled={isGeneratingSchedule}
-                        />
-                        <span>Incluir disputa de 3º lugar</span>
-                      </label>
-                    )}
-                  </div>
+                  )}
                 </div>
+              </CardContent>
 
-                <div className="flex justify-end">
-                  <Button
-                    type="submit"
-                    disabled={isGeneratingSchedule}
-                    className="gap-1.5 font-semibold"
-                  >
-                    {isGeneratingSchedule ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Gerando Tabela...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-4 w-4" />
-                        <span>Gerar Confrontos e Iniciar</span>
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </form>
-            )}
+              <CardFooter className="border-t pt-4">
+                <Button
+                  type="button"
+                  disabled={
+                    isGeneratingSchedule ||
+                    approvedRegistrations.length < championship.minTeams
+                  }
+                  onClick={handleGenerateSchedule}
+                  className="gap-1.5 font-semibold"
+                >
+                  {isGeneratingSchedule ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Gerando Confrontos...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Flame className="h-4 w-4" />
+                      <span>Encerrar Inscrições e Gerar Tabela</span>
+                    </>
+                  )}
+                </Button>
+              </CardFooter>
+            </Card>
+          )}
 
-            {/* Avanço da Fase de Grupos para o Mata-Mata */}
-            {canAdvanceToKnockout && (
-              <div className="flex flex-col justify-between gap-4 rounded-lg border bg-background p-4 sm:flex-row sm:items-center">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold">
-                    Fase de Grupos Concluída!
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Gere as chaves eliminatórias com cruzamento olímpico entre
-                    os melhores de cada grupo.
-                  </p>
-                </div>
+          {/* Avançar Fase de Grupos -> Mata-Mata */}
+          {canAdvanceToKnockout && (
+            <Card className="border-primary/40">
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Avançar para a Fase Eliminatória (Mata-Mata)
+                </CardTitle>
+                <CardDescription>
+                  Todas as partidas da fase de grupos foram concluídas. Gere o
+                  cruzamento olímpico agora.
+                </CardDescription>
+              </CardHeader>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Classificados por grupo"
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qualifiersPerGroup">
+                    Classificados por Grupo
+                  </Label>
+                  <Input
+                    id="qualifiersPerGroup"
+                    type="number"
+                    min={1}
+                    max={4}
                     value={qualifiersPerGroup}
                     onChange={(e) =>
                       setQualifiersPerGroup(Number(e.target.value))
                     }
                     disabled={isAdvancingKnockout}
-                    className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value={1}>1 classificado / grupo</option>
-                    <option value={2}>2 classificados / grupo</option>
-                    <option value={4}>4 classificados / grupo</option>
-                  </select>
-
-                  <Button
-                    type="button"
-                    disabled={isAdvancingKnockout}
-                    onClick={handleAdvanceToKnockout}
-                    className="gap-1.5 font-semibold"
-                  >
-                    {isAdvancingKnockout ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trophy className="h-4 w-4" />
-                    )}
-                    <span>Gerar Mata-Mata</span>
-                  </Button>
+                  />
                 </div>
-              </div>
-            )}
+              </CardContent>
 
-            {/* Encerramento Oficial do Campeonato */}
-            {canFinalizeChampionship && (
-              <div className="flex flex-col justify-between gap-4 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-4 sm:flex-row sm:items-center">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold">
-                    Todas as partidas foram finalizadas!
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Encerre o torneio para coroar oficialmente o campeão,
-                    eleger o MVP e distribuir os troféus/badges aos atletas.
-                  </p>
-                </div>
-
+              <CardFooter className="border-t pt-4">
                 <Button
                   type="button"
-                  disabled={isFinalizing}
-                  onClick={handleFinalizeChampionship}
-                  className="shrink-0 gap-1.5 font-semibold"
+                  disabled={isAdvancingKnockout}
+                  onClick={handleAdvanceToKnockout}
+                  className="gap-1.5 font-semibold"
                 >
-                  {isFinalizing ? (
+                  {isAdvancingKnockout ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Flag className="h-4 w-4" />
+                    <Swords className="h-4 w-4" />
                   )}
-                  <span>Encerrar e Coroar Campeão</span>
+                  <span>Gerar Chaves do Mata-Mata</span>
                 </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Classificação (Pontos Corridos ou Grupos) */}
-      {championship.standings.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Trophy className="h-5 w-5 text-primary" />
-            <h2 className="text-lg font-bold">Tabela de Classificação</h2>
-          </div>
-
-          {championship.groups.length > 0 ? (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {championship.groups.map((group) => {
-                const groupRows = championship.standings.filter(
-                  (s) => s.groupId === group.id
-                );
-                return renderStandingsTable(groupRows, group.name);
-              })}
-            </div>
-          ) : (
-            renderStandingsTable(championship.standings)
+              </CardFooter>
+            </Card>
           )}
+
+          {/* Encerrar Campeonato */}
+          {championship.status === "IN_PROGRESS" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Encerrar Campeonato Oficialmente
+                </CardTitle>
+                <CardDescription>
+                  Consagra a equipe campeã (líder dos pontos corridos ou
+                  vencedora da final) e distribui os distintivos oficiais aos
+                  atletas.
+                </CardDescription>
+              </CardHeader>
+
+              <CardFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isFinalizingChamp}
+                  onClick={handleFinalizeChampionship}
+                  className="gap-1.5 font-semibold"
+                >
+                  {isFinalizingChamp ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trophy className="h-4 w-4" />
+                  )}
+                  <span>Finalizar Torneio e Consagrar Campeão</span>
+                </Button>
+              </CardFooter>
+            </Card>
+          )}
+
+          {/* Impulsionar Campeonato (Boost) */}
+          <Card className="border-amber-500/40">
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-amber-500" />
+                <CardTitle className="text-base">
+                  Impulsionar Campeonato na Região (Boost Local)
+                </CardTitle>
+              </div>
+              <CardDescription>
+                Destaque seu campeonato no topo do Feed e da busca em{" "}
+                <strong>
+                  {championship.city}/{championship.state}
+                </strong>{" "}
+                para atrair mais equipes.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="boostDays">Duração da Campanha</Label>
+                <select
+                  id="boostDays"
+                  value={boostDays}
+                  onChange={(e) => setBoostDays(Number(e.target.value))}
+                  disabled={isCreatingBoost}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  <option value={3}>3 dias (R$ 59,70)</option>
+                  <option value={7}>7 dias (R$ 139,30)</option>
+                  <option value={15}>15 dias (R$ 298,50)</option>
+                  <option value={30}>30 dias (R$ 597,00)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="boostPaymentMethod">Forma de Pagamento</Label>
+                <select
+                  id="boostPaymentMethod"
+                  value={boostPaymentMethod}
+                  onChange={(e) =>
+                    setBoostPaymentMethod(
+                      e.target.value as "PIX" | "CREDIT_CARD"
+                    )
+                  }
+                  disabled={isCreatingBoost}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  <option value="PIX">Pix Instantâneo</option>
+                  <option value="CREDIT_CARD">Cartão de Crédito</option>
+                </select>
+              </div>
+            </CardContent>
+
+            <CardFooter className="border-t pt-4">
+              <Button
+                type="button"
+                disabled={isCreatingBoost}
+                onClick={handleCreateBoost}
+                className="gap-1.5 font-semibold"
+              >
+                {isCreatingBoost ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>Contratar Destaque Local</span>
+              </Button>
+            </CardFooter>
+          </Card>
         </div>
       )}
-
-      {/* Chaves Eliminatórias */}
-      {knockoutMatches.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg">Fase Eliminatória</CardTitle>
-            </div>
-            <CardDescription>
-              Confrontos decisivos de mata-mata e disputa pelo título.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {knockoutMatches.map(renderMatchCard)}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Jogos da Fase de Grupos / Pontos Corridos */}
-      {(groupMatches.length > 0 || leagueMatches.length > 0) && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Shield className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg">
-                {groupMatches.length > 0
-                  ? "Jogos da Fase de Grupos"
-                  : "Tabela de Jogos"}
-              </CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {(groupMatches.length > 0 ? groupMatches : leagueMatches).map(
-              renderMatchCard
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Equipes Confirmadas & Regulamento */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg">
-                Equipes Confirmadas ({approvedRegistrations.length}/
-                {championship.maxTeams})
-              </CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {approvedRegistrations.length === 0 ? (
-              <p className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
-                Nenhuma equipe confirmada até o momento.
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {approvedRegistrations.map((reg) => (
-                  <Link
-                    key={reg.id}
-                    href={`/teams/${reg.team.id}`}
-                    className="flex items-center justify-between rounded-lg border bg-background p-3 transition-colors hover:bg-muted/40"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        {reg.team.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {reg.team.city}/{reg.team.state} •{" "}
-                        {reg.team.ratingPoints} pts
-                      </p>
-                    </div>
-                    <Badge variant="secondary" className="text-[10px]">
-                      Confirmada
-                    </Badge>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <FileText className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg">Regulamento & Regras</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-muted-foreground">
-            <div className="rounded-md border bg-muted/30 p-2.5">
-              <p className="font-semibold text-foreground">
-                Sistema de Pontuação
-              </p>
-              <p className="mt-0.5">
-                Vitória: {championship.pointsWin} pts • Empate:{" "}
-                {championship.pointsDraw} pt(s) • Derrota:{" "}
-                {championship.pointsLoss} pt(s)
-              </p>
-            </div>
-
-            {championship.rulesText ? (
-              <p className="whitespace-pre-line leading-relaxed text-foreground">
-                {championship.rulesText}
-              </p>
-            ) : (
-              <p>
-                Organizado por{" "}
-                <strong className="text-foreground">
-                  {championship.organizer.fullName}
-                </strong>
-                . Consulte o organizador para detalhes adicionais de arbitragem e
-                uniformes.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
     </div>
   );
 }
