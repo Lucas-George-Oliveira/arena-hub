@@ -15,12 +15,18 @@ import {
   LogOut,
   MapPin,
   Shield,
+  Swords,
   Trash2,
   Trophy,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
+import {
+  acceptFriendlyChallengeAction,
+  cancelOrDeclineChallengeAction,
+  createFriendlyChallengeAction,
+} from "@/actions/friendly.actions";
 import {
   inviteTeamMemberAction,
   leaveTeamAction,
@@ -33,13 +39,19 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SkillLevel } from "@/generated/prisma/client";
 import { cn } from "@/lib/utils";
+
+export type TeamSkillLevel =
+  | "BEGINNER"
+  | "INTERMEDIATE"
+  | "ADVANCED"
+  | "COMPETITIVE";
 
 export interface TeamMemberItem {
   id: string;
@@ -97,6 +109,49 @@ export interface TeamMatchItem {
   } | null;
 }
 
+export interface TeamFriendlyChallengeItem {
+  id: string;
+  status: string;
+  proposedDate: string;
+  city: string;
+  state: string;
+  skillLevel: TeamSkillLevel;
+  notes: string | null;
+  challengerTeam: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+    skillLevel: TeamSkillLevel;
+    ratingPoints: number;
+  };
+  challengedTeam: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+    skillLevel: TeamSkillLevel;
+    ratingPoints: number;
+  } | null;
+  proposedVenue: {
+    id: string;
+    name: string;
+    neighborhood: string | null;
+  } | null;
+}
+
+export interface ViewerEligibleTeamOption {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  skillLevel: TeamSkillLevel;
+}
+
+export interface LocalVenueOption {
+  id: string;
+  name: string;
+  neighborhood: string | null;
+}
+
 export interface TeamDetailData {
   id: string;
   name: string;
@@ -105,7 +160,7 @@ export interface TeamDetailData {
   logoUrl: string | null;
   city: string;
   state: string;
-  skillLevel: SkillLevel;
+  skillLevel: TeamSkillLevel;
   ratingPoints: number;
   isUniversityAthletic: boolean;
   universityName: string | null;
@@ -116,6 +171,7 @@ export interface TeamDetailData {
   members: TeamMemberItem[];
   pendingInvites: TeamPendingInviteItem[];
   matches: TeamMatchItem[];
+  friendlyChallenges: TeamFriendlyChallengeItem[];
 }
 
 interface TeamDetailClientProps {
@@ -124,9 +180,11 @@ interface TeamDetailClientProps {
   isCaptain: boolean;
   isMember: boolean;
   viewerPendingMembershipId: string | null;
+  viewerEligibleTeams: ViewerEligibleTeamOption[];
+  localVenues: LocalVenueOption[];
 }
 
-const SKILL_LEVEL_LABELS: Record<SkillLevel, string> = {
+const SKILL_LEVEL_LABELS: Record<TeamSkillLevel, string> = {
   BEGINNER: "Iniciante",
   INTERMEDIATE: "Intermediário",
   ADVANCED: "Avançado",
@@ -155,12 +213,23 @@ function formatMatchDate(isoDate: string | null): string {
   }).format(parsed);
 }
 
+function getDefaultProposedDateTime(): string {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  tomorrow.setHours(20, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(
+    tomorrow.getDate()
+  )}T${pad(tomorrow.getHours())}:${pad(tomorrow.getMinutes())}`;
+}
+
 export function TeamDetailClient({
   team,
   currentUserId,
   isCaptain,
   isMember,
   viewerPendingMembershipId,
+  viewerEligibleTeams,
+  localVenues,
 }: TeamDetailClientProps) {
   const router = useRouter();
 
@@ -184,9 +253,35 @@ export function TeamDetailClient({
   >(null);
   const [isLeavingTeam, setIsLeavingTeam] = useState(false);
 
+  // Estado de desafio de amistoso (Capitão visitante)
+  const [challengeFormOpen, setChallengeFormOpen] = useState(false);
+  const [challengerTeamId, setChallengerTeamId] = useState<string>(
+    viewerEligibleTeams[0]?.id ?? ""
+  );
+  const [proposedDateTime, setProposedDateTime] = useState<string>(
+    getDefaultProposedDateTime
+  );
+  const [proposedVenueId, setProposedVenueId] = useState<string>("");
+  const [challengeSkillLevel, setChallengeSkillLevel] =
+    useState<TeamSkillLevel>(
+      viewerEligibleTeams[0]?.skillLevel ?? team.skillLevel
+    );
+  const [challengeNotes, setChallengeNotes] = useState("");
+  const [isSendingChallenge, setIsSendingChallenge] = useState(false);
+
+  // Estado de resposta/cancelamento de desafios existentes
+  const [processingChallengeId, setProcessingChallengeId] = useState<
+    string | null
+  >(null);
+  const [acceptOpenWithTeamId, setAcceptOpenWithTeamId] = useState<string>(
+    viewerEligibleTeams[0]?.id ?? ""
+  );
+
   const isPrimaryCaptain = team.members.some(
     (m) => m.userId === currentUserId && m.role === "CAPTAIN"
   );
+
+  const canChallengeThisTeam = !isMember && viewerEligibleTeams.length > 0;
 
   async function handleInvitePlayer(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -213,9 +308,7 @@ export function TeamDetailClient({
       setInviteTarget("");
       setInvitePosition("");
       setInviteRole("MEMBER");
-      setFeedbackSuccess(
-        `Convite enviado com sucesso para ${cleanedTarget}.`
-      );
+      setFeedbackSuccess(`Convite enviado com sucesso para ${cleanedTarget}.`);
       router.refresh();
     } finally {
       setIsInviting(false);
@@ -290,6 +383,118 @@ export function TeamDetailClient({
       router.refresh();
     } finally {
       setIsLeavingTeam(false);
+    }
+  }
+
+  async function handleSendFriendlyChallenge(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+
+    if (!challengerTeamId) {
+      setFeedbackError("Selecione qual das suas equipes enviará o desafio.");
+      return;
+    }
+
+    const parsedDate = new Date(proposedDateTime);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate <= new Date()) {
+      setFeedbackError("Informe uma data e horário futuros para o amistoso.");
+      return;
+    }
+
+    setIsSendingChallenge(true);
+    try {
+      const result = await createFriendlyChallengeAction({
+        challengerTeamId,
+        challengedTeamId: team.id,
+        proposedVenueId: proposedVenueId || null,
+        city: team.city,
+        state: team.state as Parameters<
+          typeof createFriendlyChallengeAction
+        >[0]["state"],
+        proposedDate: parsedDate,
+        skillLevel: challengeSkillLevel,
+        notes: challengeNotes.trim() || null,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setChallengeFormOpen(false);
+      setChallengeNotes("");
+      setFeedbackSuccess(
+        `Desafio de amistoso enviado para ${team.name}! Aguarde o aceite do capitão adversário.`
+      );
+      router.refresh();
+    } finally {
+      setIsSendingChallenge(false);
+    }
+  }
+
+  async function handleAcceptChallenge(
+    challengeId: string,
+    acceptingTeamId: string
+  ) {
+    if (!acceptingTeamId) {
+      setFeedbackError("Selecione uma equipe elegível para aceitar o desafio.");
+      return;
+    }
+
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setProcessingChallengeId(challengeId);
+
+    try {
+      const result = await acceptFriendlyChallengeAction({
+        challengeId,
+        acceptingTeamId,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setFeedbackSuccess(
+        "Amistoso confirmado! A partida já está agendada na lista de jogos."
+      );
+      router.refresh();
+    } finally {
+      setProcessingChallengeId(null);
+    }
+  }
+
+  async function handleCancelOrDeclineChallenge(
+    challengeId: string,
+    action: "CANCEL" | "DECLINE"
+  ) {
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setProcessingChallengeId(challengeId);
+
+    try {
+      const result = await cancelOrDeclineChallengeAction({
+        challengeId,
+        action,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setFeedbackSuccess(
+        action === "CANCEL"
+          ? "Proposta de amistoso cancelada."
+          : "Convite de amistoso recusado."
+      );
+      router.refresh();
+    } finally {
+      setProcessingChallengeId(null);
     }
   }
 
@@ -438,6 +643,21 @@ export function TeamDetailClient({
           </div>
 
           <div className="flex shrink-0 flex-wrap gap-2">
+            {canChallengeThisTeam && (
+              <Button
+                type="button"
+                onClick={() => setChallengeFormOpen((prev) => !prev)}
+                className="gap-1.5 font-semibold"
+              >
+                <Swords className="h-4 w-4" />
+                <span>
+                  {challengeFormOpen
+                    ? "Fechar Desafio"
+                    : "Desafiar para Amistoso"}
+                </span>
+              </Button>
+            )}
+
             {isCaptain && (
               <Link
                 href="/championships"
@@ -471,6 +691,353 @@ export function TeamDetailClient({
           </div>
         </CardHeader>
       </Card>
+
+      {/* Formulário de Desafio de Amistoso (Capitão Visitante) */}
+      {canChallengeThisTeam && challengeFormOpen && (
+        <Card className="border-primary/40 shadow-md">
+          <form onSubmit={handleSendFriendlyChallenge}>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Swords className="h-5 w-5 text-primary" />
+                <CardTitle className="text-lg">
+                  Propor Amistoso contra {team.name}
+                </CardTitle>
+              </div>
+              <CardDescription>
+                Envie um convite oficial de partida amistosa de{" "}
+                <strong>{team.sport.name}</strong> em {team.city}/{team.state}.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="challengerTeamId">Sua Equipe *</Label>
+                <select
+                  id="challengerTeamId"
+                  value={challengerTeamId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setChallengerTeamId(nextId);
+                    const found = viewerEligibleTeams.find(
+                      (t) => t.id === nextId
+                    );
+                    if (found) {
+                      setChallengeSkillLevel(found.skillLevel);
+                    }
+                  }}
+                  disabled={isSendingChallenge}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  {viewerEligibleTeams.map((myTeam) => (
+                    <option key={myTeam.id} value={myTeam.id}>
+                      {myTeam.name} ({myTeam.city}/{myTeam.state})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="proposedDateTime">Data e Horário *</Label>
+                <Input
+                  id="proposedDateTime"
+                  type="datetime-local"
+                  value={proposedDateTime}
+                  onChange={(e) => setProposedDateTime(e.target.value)}
+                  required
+                  disabled={isSendingChallenge}
+                  className="h-9 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="proposedVenueId">
+                  Arena / Quadra Sugerida (Opcional)
+                </Label>
+                <select
+                  id="proposedVenueId"
+                  value={proposedVenueId}
+                  onChange={(e) => setProposedVenueId(e.target.value)}
+                  disabled={isSendingChallenge}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  <option value="">A combinar entre os capitães</option>
+                  {localVenues.map((venue) => (
+                    <option key={venue.id} value={venue.id}>
+                      {venue.name}
+                      {venue.neighborhood ? ` (${venue.neighborhood})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="challengeSkillLevel">Nível do Confronto</Label>
+                <select
+                  id="challengeSkillLevel"
+                  value={challengeSkillLevel}
+                  onChange={(e) =>
+                    setChallengeSkillLevel(e.target.value as TeamSkillLevel)
+                  }
+                  disabled={isSendingChallenge}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  <option value="BEGINNER">Iniciante</option>
+                  <option value="INTERMEDIATE">Intermediário</option>
+                  <option value="ADVANCED">Avançado</option>
+                  <option value="COMPETITIVE">Competitivo / Atlética</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="challengeNotes">
+                  Observações para o Capitão (Opcional)
+                </Label>
+                <textarea
+                  id="challengeNotes"
+                  rows={2}
+                  placeholder="Ex.: Divisão 50/50 do valor da quadra, uniforme principal azul..."
+                  value={challengeNotes}
+                  onChange={(e) => setChallengeNotes(e.target.value)}
+                  maxLength={500}
+                  disabled={isSendingChallenge}
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+            </CardContent>
+
+            <CardFooter className="justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setChallengeFormOpen(false)}
+                disabled={isSendingChallenge}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSendingChallenge || !challengerTeamId}
+                className="gap-1.5 font-semibold"
+              >
+                {isSendingChallenge ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Enviando Desafio...</span>
+                  </>
+                ) : (
+                  <>
+                    <Swords className="h-4 w-4" />
+                    <span>Enviar Desafio</span>
+                  </>
+                )}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
+
+      {/* Caixa de Desafios de Amistoso Pendentes / Abertos */}
+      {team.friendlyChallenges.length > 0 && (
+        <Card className="border-amber-500/40 bg-amber-500/[0.03]">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <Swords className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+              <CardTitle className="text-lg">
+                Desafios de Amistoso ({team.friendlyChallenges.length})
+              </CardTitle>
+            </div>
+            <CardDescription>
+              Propostas de amistosos aguardando resposta ou disponíveis para
+              aceite imediato.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {team.friendlyChallenges.map((challenge) => {
+              const isIncomingForThisTeam =
+                challenge.status === "PENDING_ACCEPTANCE" &&
+                challenge.challengedTeam?.id === team.id;
+
+              const isOutgoingFromThisTeam =
+                challenge.challengerTeam.id === team.id;
+
+              const isOpenChallengeByThisTeam =
+                challenge.status === "OPEN" &&
+                challenge.challengerTeam.id === team.id;
+
+              const isBusy = processingChallengeId === challenge.id;
+
+              return (
+                <div
+                  key={challenge.id}
+                  className="flex flex-col justify-between gap-3 rounded-lg border bg-background p-3.5 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={
+                          challenge.status === "OPEN" ? "secondary" : "default"
+                        }
+                        className="text-[10px]"
+                      >
+                        {challenge.status === "OPEN"
+                          ? "Desafio Aberto no Mural"
+                          : "Convite Direto"}
+                      </Badge>
+                      <Badge variant="outline" className="text-[10px]">
+                        {SKILL_LEVEL_LABELS[challenge.skillLevel]}
+                      </Badge>
+                    </div>
+
+                    <p className="text-sm font-bold text-foreground">
+                      <Link
+                        href={`/teams/${challenge.challengerTeam.id}`}
+                        className="hover:underline"
+                      >
+                        {challenge.challengerTeam.name}
+                      </Link>{" "}
+                      <span className="font-normal text-muted-foreground">
+                        vs
+                      </span>{" "}
+                      {challenge.challengedTeam ? (
+                        <Link
+                          href={`/teams/${challenge.challengedTeam.id}`}
+                          className="hover:underline"
+                        >
+                          {challenge.challengedTeam.name}
+                        </Link>
+                      ) : (
+                        <span className="text-primary">Adversário em aberto</span>
+                      )}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5 text-primary" />
+                        {formatMatchDate(challenge.proposedDate)}
+                      </span>
+                      {challenge.proposedVenue && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5 text-primary" />
+                          {challenge.proposedVenue.name}
+                        </span>
+                      )}
+                    </div>
+
+                    {challenge.notes && (
+                      <p className="pt-0.5 text-muted-foreground">
+                        “{challenge.notes}”
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Ações para Capitães desta Equipe */}
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {isCaptain && isIncomingForThisTeam && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleAcceptChallenge(challenge.id, team.id)
+                          }
+                          className="gap-1.5 font-semibold"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          <span>Aceitar Amistoso</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleCancelOrDeclineChallenge(
+                              challenge.id,
+                              "DECLINE"
+                            )
+                          }
+                          className="gap-1.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>Recusar</span>
+                        </Button>
+                      </>
+                    )}
+
+                    {isCaptain && isOutgoingFromThisTeam && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleCancelOrDeclineChallenge(challenge.id, "CANCEL")
+                        }
+                        className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <X className="h-3.5 w-3.5" />
+                        )}
+                        <span>Cancelar Proposta</span>
+                      </Button>
+                    )}
+
+                    {/* Ação para Capitão Visitante aceitar um Desafio Aberto */}
+                    {canChallengeThisTeam && isOpenChallengeByThisTeam && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {viewerEligibleTeams.length > 1 && (
+                          <select
+                            aria-label="Equipe para aceitar desafio"
+                            value={acceptOpenWithTeamId}
+                            onChange={(e) =>
+                              setAcceptOpenWithTeamId(e.target.value)
+                            }
+                            disabled={isBusy}
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                          >
+                            {viewerEligibleTeams.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy || !acceptOpenWithTeamId}
+                          onClick={() =>
+                            handleAcceptChallenge(
+                              challenge.id,
+                              acceptOpenWithTeamId
+                            )
+                          }
+                          className="gap-1.5 font-semibold"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Swords className="h-3.5 w-3.5" />
+                          )}
+                          <span>Aceitar Desafio Aberto</span>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Coluna Esquerda (2/3): Elenco e Convites */}

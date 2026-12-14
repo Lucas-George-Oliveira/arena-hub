@@ -19,9 +19,18 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { UserRole } from "@/generated/prisma/client";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+
+export const PLATFORM_USER_ROLES = {
+  PLAYER: "PLAYER",
+  ORGANIZER: "ORGANIZER",
+  VENUE_OWNER: "VENUE_OWNER",
+  ADMIN: "ADMIN",
+} as const;
+
+export type PlatformUserRole =
+  (typeof PLATFORM_USER_ROLES)[keyof typeof PLATFORM_USER_ROLES];
 
 export interface PlatformShellUser {
   id: string;
@@ -30,8 +39,8 @@ export interface PlatformShellUser {
   avatarUrl: string | null;
   city: string;
   state: string;
-  role: UserRole;
-  roles: UserRole[];
+  role: PlatformUserRole;
+  roles: PlatformUserRole[];
 }
 
 interface PlatformShellProps {
@@ -47,7 +56,7 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
-const ROLE_LABELS: Record<UserRole, string> = {
+const ROLE_LABELS: Record<PlatformUserRole, string> = {
   PLAYER: "Atleta",
   ORGANIZER: "Organizador",
   VENUE_OWNER: "Dono de Arena",
@@ -60,15 +69,16 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const effectiveRoles = new Set<UserRole>([
+  const effectiveRoles = new Set<PlatformUserRole>([
     user.role,
     ...(Array.isArray(user.roles) ? user.roles : []),
   ]);
 
-  const isAdmin = effectiveRoles.has(UserRole.ADMIN);
+  const isAdmin = effectiveRoles.has(PLATFORM_USER_ROLES.ADMIN);
   const canCreateChampionship =
-    isAdmin || effectiveRoles.has(UserRole.ORGANIZER);
-  const canCreateVenue = isAdmin || effectiveRoles.has(UserRole.VENUE_OWNER);
+    isAdmin || effectiveRoles.has(PLATFORM_USER_ROLES.ORGANIZER);
+  const canCreateVenue =
+    isAdmin || effectiveRoles.has(PLATFORM_USER_ROLES.VENUE_OWNER);
 
   const navItems: NavItem[] = [
     {
@@ -282,7 +292,10 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <MapPin className="h-3.5 w-3.5 text-primary" />
                 <span>
-                  Região ativa: <strong className="text-foreground">{user.city}/{user.state}</strong>
+                  Região ativa:{" "}
+                  <strong className="text-foreground">
+                    {user.city}/{user.state}
+                  </strong>
                 </span>
               </div>
               <div className="flex flex-wrap gap-1">
@@ -384,7 +397,9 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                         active
                           ? "bg-primary text-primary-foreground shadow-xs"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                        item.adminOnly && !active && "text-amber-600 dark:text-amber-400"
+                        item.adminOnly &&
+                          !active &&
+                          "text-amber-600 dark:text-amber-400"
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" />

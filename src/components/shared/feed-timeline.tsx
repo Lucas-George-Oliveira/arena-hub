@@ -36,13 +36,22 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { UserRole } from "@/generated/prisma/client";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type {
   ALL_FEED_POST_TYPES,
   USER_FEED_POST_TYPES,
 } from "@/validations/venue-boost.schema";
+
+export const FEED_USER_ROLES = {
+  PLAYER: "PLAYER",
+  ORGANIZER: "ORGANIZER",
+  VENUE_OWNER: "VENUE_OWNER",
+  ADMIN: "ADMIN",
+} as const;
+
+export type FeedUserRole =
+  (typeof FEED_USER_ROLES)[keyof typeof FEED_USER_ROLES];
 
 export type FeedPostTypeValue = (typeof ALL_FEED_POST_TYPES)[number];
 export type UserFeedPostTypeValue = (typeof USER_FEED_POST_TYPES)[number];
@@ -77,7 +86,7 @@ export interface FeedTimelinePost {
     fullName: string;
     username: string;
     avatarUrl: string | null;
-    role: UserRole;
+    role: FeedUserRole;
   };
   sport: {
     id: string;
@@ -136,8 +145,8 @@ interface FeedTimelineProps {
     username: string;
     city: string;
     state: string;
-    role: UserRole;
-    roles: UserRole[];
+    role: FeedUserRole;
+    roles: FeedUserRole[];
   };
   initialPosts: FeedTimelinePost[];
   initialNextCursor: string | null;
@@ -248,8 +257,8 @@ export function FeedTimeline({
   );
 
   const isAdmin =
-    currentUser.role === UserRole.ADMIN ||
-    currentUser.roles.includes(UserRole.ADMIN);
+    currentUser.role === FEED_USER_ROLES.ADMIN ||
+    currentUser.roles.includes(FEED_USER_ROLES.ADMIN);
 
   async function applyFeedFilters(
     nextSportId: string,
@@ -421,7 +430,6 @@ export function FeedTimeline({
   }
 
   async function handleToggleLike(postId: string) {
-    // Atualização otimista imediata na interface
     setPosts((prev) =>
       prev.map((post) => {
         if (post.id !== postId) return post;

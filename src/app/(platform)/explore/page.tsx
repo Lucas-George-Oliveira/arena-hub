@@ -21,7 +21,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ChampionshipStatus, SkillLevel } from "@/generated/prisma/client";
+import {
+  ChampionshipStatus,
+  SkillLevel,
+  TeamMemberStatus,
+} from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
@@ -160,7 +164,6 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       where: {
         city: { equals: selectedCity, mode: "insensitive" },
         state: selectedState,
-        isOpenForFriendly: true,
         ...(selectedSportId ? { sportId: selectedSportId } : {}),
         ...(searchQuery
           ? {
@@ -175,7 +178,13 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       },
       include: {
         sport: { select: { id: true, name: true } },
-        _count: { select: { members: true } },
+        _count: {
+          select: {
+            members: {
+              where: { status: TeamMemberStatus.ACTIVE },
+            },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 12,
@@ -537,8 +546,7 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         {openTeams.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              Nenhuma equipe marcada como aberta para amistosos com esses
-              filtros.
+              Nenhuma equipe encontrada para amistosos com esses filtros.
             </CardContent>
           </Card>
         ) : (
