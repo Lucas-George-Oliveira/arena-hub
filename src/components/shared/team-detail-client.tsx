@@ -1,0 +1,789 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Crown,
+  GraduationCap,
+  Loader2,
+  LogOut,
+  MapPin,
+  Shield,
+  Trash2,
+  Trophy,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  inviteTeamMemberAction,
+  leaveTeamAction,
+  respondTeamMembershipAction,
+  updateTeamMemberAction,
+} from "@/actions/team.actions";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SkillLevel } from "@/generated/prisma/client";
+import { cn } from "@/lib/utils";
+
+export interface TeamMemberItem {
+  id: string;
+  userId: string;
+  role: string;
+  position: string | null;
+  jerseyNumber: number | null;
+  joinedAt: string;
+  user: {
+    id: string;
+    fullName: string;
+    username: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface TeamPendingInviteItem {
+  id: string;
+  status: string;
+  position: string | null;
+  createdAt: string;
+  invitedUser: {
+    id: string;
+    fullName: string;
+    username: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface TeamMatchItem {
+  id: string;
+  type: string;
+  status: string;
+  scheduledAt: string | null;
+  homeScore: number | null;
+  awayScore: number | null;
+  notes: string | null;
+  homeTeam: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+  } | null;
+  awayTeam: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+  } | null;
+  venue: {
+    id: string;
+    name: string;
+  } | null;
+  championship: {
+    id: string;
+    name: string;
+  } | null;
+}
+
+export interface TeamDetailData {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logoUrl: string | null;
+  city: string;
+  state: string;
+  skillLevel: SkillLevel;
+  ratingPoints: number;
+  isUniversityAthletic: boolean;
+  universityName: string | null;
+  sport: {
+    id: string;
+    name: string;
+  };
+  members: TeamMemberItem[];
+  pendingInvites: TeamPendingInviteItem[];
+  matches: TeamMatchItem[];
+}
+
+interface TeamDetailClientProps {
+  team: TeamDetailData;
+  currentUserId: string;
+  isCaptain: boolean;
+  isMember: boolean;
+  viewerPendingMembershipId: string | null;
+}
+
+const SKILL_LEVEL_LABELS: Record<SkillLevel, string> = {
+  BEGINNER: "Iniciante",
+  INTERMEDIATE: "Intermediário",
+  ADVANCED: "Avançado",
+  COMPETITIVE: "Competitivo / Atlética",
+};
+
+const MATCH_STATUS_LABELS: Record<string, string> = {
+  PENDING_APPROVAL: "Aguardando Aceite",
+  SCHEDULED: "Agendada",
+  IN_PROGRESS: "Em Andamento",
+  FINISHED: "Finalizada",
+  CANCELLED: "Cancelada",
+  REJECTED: "Recusada",
+};
+
+function formatMatchDate(isoDate: string | null): string {
+  if (!isoDate) return "Data a combinar";
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return "Data a combinar";
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsed);
+}
+
+export function TeamDetailClient({
+  team,
+  currentUserId,
+  isCaptain,
+  isMember,
+  viewerPendingMembershipId,
+}: TeamDetailClientProps) {
+  const router = useRouter();
+
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
+
+  // Estado de convite de jogador (Capitão/Co-Capitão)
+  const [inviteTarget, setInviteTarget] = useState("");
+  const [invitePosition, setInvitePosition] = useState("");
+  const [inviteRole, setInviteRole] = useState<"MEMBER" | "CO_CAPTAIN">(
+    "MEMBER"
+  );
+  const [isInviting, setIsInviting] = useState(false);
+
+  // Estado de resposta ao convite recebido (Atleta convidado)
+  const [isRespondingInvite, setIsRespondingInvite] = useState(false);
+
+  // Estado de remoção de membro ou saída voluntária
+  const [removingMembershipId, setRemovingMembershipId] = useState<
+    string | null
+  >(null);
+  const [isLeavingTeam, setIsLeavingTeam] = useState(false);
+
+  const isPrimaryCaptain = team.members.some(
+    (m) => m.userId === currentUserId && m.role === "CAPTAIN"
+  );
+
+  async function handleInvitePlayer(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+
+    const cleanedTarget = inviteTarget.trim().replace(/^@+/, "");
+    if (!cleanedTarget) return;
+
+    setIsInviting(true);
+    try {
+      const result = await inviteTeamMemberAction({
+        teamId: team.id,
+        targetUsernameOrEmail: cleanedTarget,
+        role: inviteRole,
+        position: invitePosition.trim() || null,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setInviteTarget("");
+      setInvitePosition("");
+      setInviteRole("MEMBER");
+      setFeedbackSuccess(
+        `Convite enviado com sucesso para ${cleanedTarget}.`
+      );
+      router.refresh();
+    } finally {
+      setIsInviting(false);
+    }
+  }
+
+  async function handleRespondViewerInvite(decision: "ACCEPT" | "DECLINE") {
+    if (!viewerPendingMembershipId) return;
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setIsRespondingInvite(true);
+
+    try {
+      const result = await respondTeamMembershipAction({
+        membershipId: viewerPendingMembershipId,
+        decision,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setFeedbackSuccess(
+        decision === "ACCEPT"
+          ? `Você agora faz parte do elenco de ${team.name}!`
+          : "Convite recusado."
+      );
+      router.refresh();
+    } finally {
+      setIsRespondingInvite(false);
+    }
+  }
+
+  async function handleRemoveMember(membershipId: string, memberName: string) {
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setRemovingMembershipId(membershipId);
+
+    try {
+      const result = await updateTeamMemberAction({
+        membershipId,
+        removeMember: true,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setFeedbackSuccess(`${memberName} foi removido do elenco.`);
+      router.refresh();
+    } finally {
+      setRemovingMembershipId(null);
+    }
+  }
+
+  async function handleLeaveTeam() {
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setIsLeavingTeam(true);
+
+    try {
+      const result = await leaveTeamAction(team.id);
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setFeedbackSuccess(`Você saiu da equipe ${team.name}.`);
+      router.refresh();
+    } finally {
+      setIsLeavingTeam(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div>
+        <Link
+          href="/teams"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "sm" }),
+            "gap-1.5 text-muted-foreground"
+          )}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Voltar para Times</span>
+        </Link>
+      </div>
+
+      {/* Alertas Globais */}
+      {feedbackError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{feedbackError}</span>
+        </div>
+      )}
+
+      {feedbackSuccess && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{feedbackSuccess}</span>
+        </div>
+      )}
+
+      {/* Banner de Convite Pendente para o Usuário Logado */}
+      {viewerPendingMembershipId && (
+        <Card className="border-primary/50 bg-primary/5">
+          <CardContent className="flex flex-col justify-between gap-4 pt-5 sm:flex-row sm:items-center">
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-foreground">
+                Você foi convidado para integrar {team.name}!
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Aceite o convite para entrar oficialmente no elenco e disputar
+                amistosos e campeonatos pela equipe.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleRespondViewerInvite("ACCEPT")}
+                disabled={isRespondingInvite}
+                className="gap-1.5 font-semibold"
+              >
+                {isRespondingInvite ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                <span>Aceitar Convite</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => handleRespondViewerInvite("DECLINE")}
+                disabled={isRespondingInvite}
+                className="gap-1.5"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Recusar</span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Cabeçalho Principal da Equipe */}
+      <Card>
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted text-lg font-bold text-primary sm:h-20 sm:w-20">
+              {team.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={team.logoUrl}
+                  alt={`Escudo ${team.name}`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span>{team.name.slice(0, 2).toUpperCase()}</span>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-2xl font-bold tracking-tight">
+                  {team.name}
+                </CardTitle>
+                {isCaptain && (
+                  <Badge className="gap-1">
+                    <Crown className="h-3 w-3" />
+                    <span>Gestão do Elenco</span>
+                  </Badge>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-primary" />
+                  {team.city}/{team.state}
+                </span>
+                <span>•</span>
+                <Badge variant="secondary">{team.sport.name}</Badge>
+                <Badge variant="outline">
+                  {SKILL_LEVEL_LABELS[team.skillLevel]}
+                </Badge>
+                <Badge variant="secondary" className="gap-1">
+                  <Trophy className="h-3 w-3 text-amber-500" />
+                  <span>{team.ratingPoints} pts</span>
+                </Badge>
+                {team.isUniversityAthletic && (
+                  <Badge variant="outline" className="gap-1">
+                    <GraduationCap className="h-3 w-3 text-primary" />
+                    <span>
+                      {team.universityName
+                        ? `Atlética • ${team.universityName}`
+                        : "Atlética Universitária"}
+                    </span>
+                  </Badge>
+                )}
+              </div>
+
+              {team.description && (
+                <p className="max-w-2xl text-sm text-muted-foreground">
+                  {team.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {isCaptain && (
+              <Link
+                href="/championships"
+                className={cn(
+                  buttonVariants({ variant: "default" }),
+                  "gap-1.5 font-semibold"
+                )}
+              >
+                <Trophy className="h-4 w-4" />
+                <span>Inscrever em Torneio</span>
+              </Link>
+            )}
+
+            {isMember && !isPrimaryCaptain && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleLeaveTeam}
+                disabled={isLeavingTeam}
+                className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                {isLeavingTeam ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <LogOut className="h-4 w-4" />
+                )}
+                <span>Sair da Equipe</span>
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Coluna Esquerda (2/3): Elenco e Convites */}
+        <div className="space-y-6 lg:col-span-2">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Users className="h-5 w-5 text-primary" />
+                  <CardTitle className="text-lg">
+                    Elenco Oficial ({team.members.length})
+                  </CardTitle>
+                </div>
+              </div>
+              <CardDescription>
+                Atletas registrados e aptos a atuar pela equipe.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {team.members.map((member) => {
+                const memberIsCaptain = member.role === "CAPTAIN";
+                const memberIsCoCaptain = member.role === "CO_CAPTAIN";
+                const canRemoveThisMember =
+                  isCaptain &&
+                  !memberIsCaptain &&
+                  member.userId !== currentUserId;
+
+                return (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
+                        {member.user.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={member.user.avatarUrl}
+                            alt={member.user.fullName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span>
+                            {member.user.fullName.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/profile/${member.user.id}`}
+                            className="truncate text-sm font-semibold hover:underline"
+                          >
+                            {member.user.fullName}
+                          </Link>
+                          {memberIsCaptain && (
+                            <Badge variant="default" className="gap-1 text-[10px]">
+                              <Crown className="h-2.5 w-2.5" />
+                              <span>Capitão</span>
+                            </Badge>
+                          )}
+                          {memberIsCoCaptain && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              Sub-Capitão
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          @{member.user.username}
+                          {member.position ? ` • ${member.position}` : ""}
+                          {typeof member.jerseyNumber === "number"
+                            ? ` • #${member.jerseyNumber}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    {canRemoveThisMember && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          handleRemoveMember(member.id, member.user.fullName)
+                        }
+                        disabled={removingMembershipId === member.id}
+                        title="Remover atleta do elenco"
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        {removingMembershipId === member.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          {/* Gestão de Convites (Capitão / Co-Capitão) */}
+          {isCaptain && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <UserPlus className="h-5 w-5 text-primary" />
+                  <CardTitle className="text-lg">
+                    Convidar Atletas para o Elenco
+                  </CardTitle>
+                </div>
+                <CardDescription>
+                  Informe o @username ou e-mail do atleta cadastrado no Arena
+                  Hub para enviar um convite oficial.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <form
+                  onSubmit={handleInvitePlayer}
+                  className="grid gap-3 sm:grid-cols-3"
+                >
+                  <div className="space-y-1">
+                    <Label htmlFor="inviteTarget" className="text-xs">
+                      @username ou E-mail *
+                    </Label>
+                    <Input
+                      id="inviteTarget"
+                      placeholder="Ex.: lucas_andrade"
+                      value={inviteTarget}
+                      onChange={(e) => setInviteTarget(e.target.value)}
+                      required
+                      disabled={isInviting}
+                      className="h-9 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="invitePosition" className="text-xs">
+                      Posição Sugerida (Opcional)
+                    </Label>
+                    <Input
+                      id="invitePosition"
+                      placeholder="Ex.: Goleiro, Ala, Levantador..."
+                      value={invitePosition}
+                      onChange={(e) => setInvitePosition(e.target.value)}
+                      maxLength={50}
+                      disabled={isInviting}
+                      className="h-9 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="inviteRole" className="text-xs">
+                      Função no Elenco
+                    </Label>
+                    <select
+                      id="inviteRole"
+                      value={inviteRole}
+                      onChange={(e) =>
+                        setInviteRole(
+                          e.target.value as "MEMBER" | "CO_CAPTAIN"
+                        )
+                      }
+                      disabled={isInviting}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs"
+                    >
+                      <option value="MEMBER">Atleta (Membro)</option>
+                      <option value="CO_CAPTAIN">Sub-Capitão</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3 flex justify-end">
+                    <Button
+                      type="submit"
+                      disabled={isInviting || !inviteTarget.trim()}
+                      className="h-9 font-semibold"
+                    >
+                      {isInviting ? (
+                        <>
+                          <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                          Enviando...
+                        </>
+                      ) : (
+                        "Enviar Convite"
+                      )}
+                    </Button>
+                  </div>
+                </form>
+
+                {team.pendingInvites.length > 0 && (
+                  <div className="space-y-2 border-t pt-3">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      Convites Aguardando Resposta ({team.pendingInvites.length})
+                    </p>
+                    <div className="space-y-2">
+                      {team.pendingInvites.map((invite) => (
+                        <div
+                          key={invite.id}
+                          className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold">
+                              {invite.invitedUser.fullName}
+                            </span>{" "}
+                            <span className="text-muted-foreground">
+                              (@{invite.invitedUser.username})
+                            </span>
+                            {invite.position && (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                • {invite.position}
+                              </span>
+                            )}
+                          </div>
+                          <Badge variant="outline" className="text-[11px]">
+                            Pendente
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* Coluna Direita (1/3): Agenda de Amistosos & Jogos */}
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Shield className="h-5 w-5 text-primary" />
+                <CardTitle className="text-lg">Jogos & Amistosos</CardTitle>
+              </div>
+              <CardDescription>
+                Confrontos recentes e partidas agendadas da equipe.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {team.matches.length === 0 ? (
+                <p className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
+                  Nenhuma partida registrada para esta equipe ainda.
+                </p>
+              ) : (
+                team.matches.map((match) => (
+                  <div
+                    key={match.id}
+                    className="space-y-2.5 rounded-lg border bg-background p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="outline" className="text-[10px]">
+                        {match.type === "FRIENDLY"
+                          ? "Amistoso"
+                          : match.championship?.name ?? "Campeonato"}
+                      </Badge>
+                      <Badge
+                        variant={
+                          match.status === "FINISHED"
+                            ? "secondary"
+                            : "default"
+                        }
+                        className="text-[10px]"
+                      >
+                        {MATCH_STATUS_LABELS[match.status] ?? match.status}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-center font-bold">
+                      <span className="flex-1 truncate">
+                        {match.homeTeam?.name ?? "A definir"}
+                      </span>
+                      <span className="rounded bg-muted px-2 py-0.5 font-mono">
+                        {match.homeScore ?? "-"} x {match.awayScore ?? "-"}
+                      </span>
+                      <span className="flex-1 truncate">
+                        {match.awayTeam?.name ?? "A definir"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                      <p className="flex items-center gap-1">
+                        <Calendar className="h-3 w-3" />
+                        <span>{formatMatchDate(match.scheduledAt)}</span>
+                      </p>
+                      {match.venue && (
+                        <p className="flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          <span>{match.venue.name}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-1 text-right">
+                      <Link
+                        href={`/matches/${match.id}`}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Abrir súmula / partida →
+                      </Link>
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
