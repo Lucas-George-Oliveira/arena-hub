@@ -10,7 +10,9 @@ import {
   Check,
   CheckCircle2,
   Crown,
+  Edit3,
   GraduationCap,
+  ImagePlus,
   Loader2,
   LogOut,
   MapPin,
@@ -31,8 +33,10 @@ import {
   inviteTeamMemberAction,
   leaveTeamAction,
   respondTeamMembershipAction,
+  updateTeamAction,
   updateTeamMemberAction,
 } from "@/actions/team.actions";
+import { LocationSelect } from "@/components/shared/location-select";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -45,7 +49,9 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { uploadPublicImage } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import type { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
 export type TeamSkillLevel =
   | "BEGINNER"
@@ -253,6 +259,27 @@ export function TeamDetailClient({
   >(null);
   const [isLeavingTeam, setIsLeavingTeam] = useState(false);
 
+  // Estado de edição da equipe (Capitão / Co-Capitão)
+  const [editTeamOpen, setEditTeamOpen] = useState(false);
+  const [editName, setEditName] = useState(team.name);
+  const [editCity, setEditCity] = useState(team.city);
+  const [editState, setEditState] = useState(team.state);
+  const [editSkillLevel, setEditSkillLevel] = useState<TeamSkillLevel>(
+    team.skillLevel
+  );
+  const [editDescription, setEditDescription] = useState(
+    team.description ?? ""
+  );
+  const [editLogoUrl, setEditLogoUrl] = useState<string | null>(team.logoUrl);
+  const [editIsUniversityAthletic, setEditIsUniversityAthletic] = useState(
+    team.isUniversityAthletic
+  );
+  const [editUniversityName, setEditUniversityName] = useState(
+    team.universityName ?? ""
+  );
+  const [isUploadingEditLogo, setIsUploadingEditLogo] = useState(false);
+  const [isSavingTeam, setIsSavingTeam] = useState(false);
+
   // Estado de desafio de amistoso (Capitão visitante)
   const [challengeFormOpen, setChallengeFormOpen] = useState(false);
   const [challengerTeamId, setChallengerTeamId] = useState<string>(
@@ -262,6 +289,8 @@ export function TeamDetailClient({
     getDefaultProposedDateTime
   );
   const [proposedVenueId, setProposedVenueId] = useState<string>("");
+  const [challengeCity, setChallengeCity] = useState<string>(team.city);
+  const [challengeState, setChallengeState] = useState<string>(team.state);
   const [challengeSkillLevel, setChallengeSkillLevel] =
     useState<TeamSkillLevel>(
       viewerEligibleTeams[0]?.skillLevel ?? team.skillLevel
@@ -386,6 +415,66 @@ export function TeamDetailClient({
     }
   }
 
+  async function handleEditLogoUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setFeedbackError(null);
+    setIsUploadingEditLogo(true);
+    try {
+      const uploaded = await uploadPublicImage({
+        bucket: "team-logos",
+        folder: currentUserId,
+        file,
+      });
+      setEditLogoUrl(uploaded.publicUrl);
+    } catch (error) {
+      setFeedbackError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar o escudo da equipe."
+      );
+    } finally {
+      setIsUploadingEditLogo(false);
+    }
+  }
+
+  async function handleSaveTeamEdit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setIsSavingTeam(true);
+
+    try {
+      const result = await updateTeamAction({
+        teamId: team.id,
+        name: editName,
+        city: editCity,
+        state: editState as (typeof BRAZILIAN_STATES)[number],
+        skillLevel: editSkillLevel,
+        description: editDescription.trim() || null,
+        logoUrl: editLogoUrl,
+        isUniversityAthletic: editIsUniversityAthletic,
+        universityName: editIsUniversityAthletic
+          ? editUniversityName.trim() || null
+          : null,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setEditTeamOpen(false);
+      setFeedbackSuccess("Dados da equipe atualizados com sucesso!");
+      router.refresh();
+    } finally {
+      setIsSavingTeam(false);
+    }
+  }
+
   async function handleSendFriendlyChallenge(
     event: React.FormEvent<HTMLFormElement>
   ) {
@@ -410,8 +499,8 @@ export function TeamDetailClient({
         challengerTeamId,
         challengedTeamId: team.id,
         proposedVenueId: proposedVenueId || null,
-        city: team.city,
-        state: team.state as Parameters<
+        city: challengeCity,
+        state: challengeState as Parameters<
           typeof createFriendlyChallengeAction
         >[0]["state"],
         proposedDate: parsedDate,
@@ -659,16 +748,28 @@ export function TeamDetailClient({
             )}
 
             {isCaptain && (
-              <Link
-                href="/championships"
-                className={cn(
-                  buttonVariants({ variant: "default" }),
-                  "gap-1.5 font-semibold"
-                )}
-              >
-                <Trophy className="h-4 w-4" />
-                <span>Inscrever em Torneio</span>
-              </Link>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={editTeamOpen ? "secondary" : "outline"}
+                  onClick={() => setEditTeamOpen((prev) => !prev)}
+                  className="gap-1.5 font-semibold"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>{editTeamOpen ? "Fechar Edição" : "Editar Equipe"}</span>
+                </Button>
+                <Link
+                  href="/championships"
+                  className={cn(
+                    buttonVariants({ variant: "default" }),
+                    "gap-1.5 font-semibold"
+                  )}
+                >
+                  <Trophy className="h-4 w-4" />
+                  <span>Inscrever em Torneio</span>
+                </Link>
+              </>
             )}
 
             {isMember && !isPrimaryCaptain && (
@@ -691,6 +792,177 @@ export function TeamDetailClient({
           </div>
         </CardHeader>
       </Card>
+
+      {/* Formulário de Edição da Equipe (Capitão / Co-Capitão) */}
+      {isCaptain && editTeamOpen && (
+        <Card className="border-primary/40 shadow-md">
+          <form onSubmit={handleSaveTeamEdit}>
+            <CardHeader>
+              <CardTitle className="text-lg">
+                Editar Informações da Equipe
+              </CardTitle>
+              <CardDescription>
+                Atualize o escudo, sede (IBGE), nível competitivo e descrição de{" "}
+                {team.name}.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted text-xs font-bold text-primary">
+                  {editLogoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={editLogoUrl}
+                      alt={editName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span>{editName.slice(0, 2).toUpperCase()}</span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label
+                    htmlFor="editTeamLogoUpload"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    {isUploadingEditLogo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {editLogoUrl ? "Alterar Escudo" : "Enviar Escudo"}
+                    </span>
+                  </Label>
+                  <input
+                    id="editTeamLogoUpload"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleEditLogoUpload}
+                    disabled={isUploadingEditLogo || isSavingTeam}
+                    className="sr-only"
+                  />
+                  {editLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditLogoUrl(null)}
+                      disabled={isUploadingEditLogo || isSavingTeam}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remover escudo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="editTeamName">Nome da Equipe *</Label>
+                  <Input
+                    id="editTeamName"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    required
+                    minLength={3}
+                    maxLength={80}
+                    disabled={isSavingTeam}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="editTeamSkillLevel">
+                    Nível Competitivo *
+                  </Label>
+                  <select
+                    id="editTeamSkillLevel"
+                    value={editSkillLevel}
+                    onChange={(e) =>
+                      setEditSkillLevel(e.target.value as TeamSkillLevel)
+                    }
+                    disabled={isSavingTeam}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                  >
+                    <option value="BEGINNER">Iniciante</option>
+                    <option value="INTERMEDIATE">Intermediário</option>
+                    <option value="ADVANCED">Avançado</option>
+                    <option value="COMPETITIVE">Competitivo / Atlética</option>
+                  </select>
+                </div>
+              </div>
+
+              <LocationSelect
+                stateValue={editState}
+                cityValue={editCity}
+                onStateChange={setEditState}
+                onCityChange={setEditCity}
+                stateLabel="Estado Sede (UF) *"
+                cityLabel="Município Sede (IBGE) *"
+                disabled={isSavingTeam}
+              />
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editTeamDescription">Descrição</Label>
+                <textarea
+                  id="editTeamDescription"
+                  rows={2}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  maxLength={500}
+                  disabled={isSavingTeam}
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={editIsUniversityAthletic}
+                    onChange={(e) =>
+                      setEditIsUniversityAthletic(e.target.checked)
+                    }
+                    disabled={isSavingTeam}
+                  />
+                  <span>Equipe é uma Atlética Universitária</span>
+                </label>
+
+                {editIsUniversityAthletic && (
+                  <Input
+                    placeholder="Nome da universidade ou faculdade"
+                    value={editUniversityName}
+                    onChange={(e) => setEditUniversityName(e.target.value)}
+                    maxLength={120}
+                    disabled={isSavingTeam}
+                    className="h-8 text-xs"
+                  />
+                )}
+              </div>
+            </CardContent>
+
+            <CardFooter className="justify-end gap-2 border-t pt-4">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditTeamOpen(false)}
+                disabled={isSavingTeam}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSavingTeam || isUploadingEditLogo}
+                className="font-semibold"
+              >
+                {isSavingTeam ? "Salvando..." : "Salvar Alterações"}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
 
       {/* Formulário de Desafio de Amistoso (Capitão Visitante) */}
       {canChallengeThisTeam && challengeFormOpen && (
@@ -786,6 +1058,18 @@ export function TeamDetailClient({
                   <option value="ADVANCED">Avançado</option>
                   <option value="COMPETITIVE">Competitivo / Atlética</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <LocationSelect
+                  stateValue={challengeState}
+                  cityValue={challengeCity}
+                  onStateChange={setChallengeState}
+                  onCityChange={setChallengeCity}
+                  stateLabel="Estado da Partida (UF) *"
+                  cityLabel="Município da Partida (IBGE) *"
+                  disabled={isSendingChallenge}
+                />
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">

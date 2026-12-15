@@ -1,17 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   Award,
   CheckCircle2,
   Flame,
+  Globe2,
   Heart,
   ImagePlus,
   Loader2,
   MapPin,
   MessageSquare,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -36,6 +38,10 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  BRAZIL_STATES,
+  fetchCitiesByState,
+} from "@/lib/geo/brazil-locations";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type {
@@ -272,6 +278,12 @@ export function FeedTimeline({
     initialNextCursor
   );
 
+  // Localidade ativa visualizada no feed (permite explorar outras cidades)
+  const [activeState, setActiveState] = useState<string>(currentUser.state);
+  const [activeCity, setActiveCity] = useState<string>(currentUser.city);
+  const [availableCities, setAvailableCities] = useState<string[]>([]);
+  const [loadingCities, setLoadingCities] = useState(false);
+
   // Filtros do feed
   const [selectedSportId, setSelectedSportId] = useState<string>("");
   const [selectedType, setSelectedType] = useState<FeedPostTypeValue | "">("");
@@ -307,21 +319,58 @@ export function FeedTimeline({
     currentUser.role === FEED_USER_ROLES.ADMIN ||
     currentUser.roles.includes(FEED_USER_ROLES.ADMIN);
 
-  async function applyFeedFilters(
-    nextSportId: string,
-    nextType: FeedPostTypeValue | ""
-  ) {
-    setSelectedSportId(nextSportId);
-    setSelectedType(nextType);
+  const isViewingHomeCity =
+    activeCity.toLowerCase() === currentUser.city.toLowerCase() &&
+    activeState.toUpperCase() === currentUser.state.toUpperCase();
+
+  useEffect(() => {
+    let mounted = true;
+    async function loadStateCities() {
+      if (!activeState) {
+        setAvailableCities([]);
+        return;
+      }
+      setLoadingCities(true);
+      try {
+        const list = await fetchCitiesByState(activeState);
+        if (mounted) {
+          setAvailableCities(list);
+        }
+      } catch {
+        if (mounted) {
+          setAvailableCities([]);
+        }
+      } finally {
+        if (mounted) {
+          setLoadingCities(false);
+        }
+      }
+    }
+    loadStateCities();
+    return () => {
+      mounted = false;
+    };
+  }, [activeState]);
+
+  async function applyFeedFilters(params: {
+    city: string;
+    state: string;
+    sportId: string;
+    type: FeedPostTypeValue | "";
+  }) {
+    setActiveCity(params.city);
+    setActiveState(params.state);
+    setSelectedSportId(params.sportId);
+    setSelectedType(params.type);
     setFeedError(null);
     setIsLoadingFeed(true);
 
     try {
       const response = await getUnifiedFeedAction({
-        city: currentUser.city,
-        state: currentUser.state as never,
-        sportId: nextSportId || undefined,
-        type: nextType || undefined,
+        city: params.city,
+        state: params.state as never,
+        sportId: params.sportId || undefined,
+        type: params.type || undefined,
         limit: 20,
       });
 
@@ -376,14 +425,38 @@ export function FeedTimeline({
     }
   }
 
+  async function handleStateChange(nextUf: string) {
+    setActiveState(nextUf);
+    setLoadingCities(true);
+    try {
+      const list = await fetchCitiesByState(nextUf);
+      setAvailableCities(list);
+      const defaultCityForState =
+        nextUf === currentUser.state && list.includes(currentUser.city)
+          ? currentUser.city
+          : (list[0] ?? "");
+
+      if (defaultCityForState) {
+        await applyFeedFilters({
+          city: defaultCityForState,
+          state: nextUf,
+          sportId: selectedSportId,
+          type: selectedType,
+        });
+      }
+    } finally {
+      setLoadingCities(false);
+    }
+  }
+
   async function handleLoadMore() {
     if (!nextCursor || isLoadingMore) return;
     setIsLoadingMore(true);
 
     try {
       const response = await getUnifiedFeedAction({
-        city: currentUser.city,
-        state: currentUser.state as never,
+        city: activeCity,
+        state: activeState as never,
         sportId: selectedSportId || undefined,
         type: selectedType || undefined,
         cursor: nextCursor,
@@ -453,8 +526,8 @@ export function FeedTimeline({
 
     try {
       const uploaded = await uploadPublicImage({
-        bucket: "venue-photos",
-        folder: `feed/${currentUser.id}`,
+        bucket: "feed-posts",
+        folder: currentUser.id,
         file,
       });
       setPostImageUrl(uploaded.publicUrl);
@@ -480,8 +553,8 @@ export function FeedTimeline({
         title: postTitle,
         content: postContent,
         imageUrl: postImageUrl,
-        city: currentUser.city,
-        state: currentUser.state as never,
+        city: activeCity || currentUser.city,
+        state: (activeState || currentUser.state) as never,
         sportId: postSportId || null,
         venueId: postType === "VENUE_NEWS" && postVenueId ? postVenueId : null,
       });
@@ -495,7 +568,12 @@ export function FeedTimeline({
       setPostContent("");
       setPostImageUrl(null);
       setComposerOpen(false);
-      await applyFeedFilters(selectedSportId, selectedType);
+      await applyFeedFilters({
+        city: activeCity,
+        state: activeState,
+        sportId: selectedSportId,
+        type: selectedType,
+      });
     } finally {
       setIsPublishing(false);
     }
@@ -603,11 +681,11 @@ export function FeedTimeline({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            Feed Esportivo • {currentUser.city}/{currentUser.state}
+            Feed Esportivo • {activeCity}/{activeState}
           </h1>
           <p className="text-sm text-muted-foreground">
             Campeonatos abertos, placares oficiais, novidades das arenas e
-            recrutamento de atletas na sua região.
+            recrutamento de atletas na região selecionada.
           </p>
         </div>
 
@@ -618,6 +696,75 @@ export function FeedTimeline({
         >
           {composerOpen ? "Fechar Publicação" : "Nova Publicação"}
         </Button>
+      </div>
+
+      {/* Explorador de Cidades e Estados */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <Globe2 className="h-4 w-4 text-primary" />
+          <span>Explorar localidade:</span>
+        </div>
+
+        <select
+          aria-label="Selecionar estado do feed"
+          value={activeState}
+          onChange={(e) => handleStateChange(e.target.value)}
+          disabled={isLoadingFeed}
+          className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-medium"
+        >
+          {BRAZIL_STATES.map((st) => (
+            <option key={st.uf} value={st.uf}>
+              {st.uf} — {st.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Selecionar município do feed"
+          value={activeCity}
+          onChange={(e) =>
+            applyFeedFilters({
+              city: e.target.value,
+              state: activeState,
+              sportId: selectedSportId,
+              type: selectedType,
+            })
+          }
+          disabled={isLoadingFeed || loadingCities}
+          className="h-8 min-w-[180px] rounded-md border border-input bg-background px-2.5 text-xs font-medium"
+        >
+          {loadingCities ? (
+            <option value={activeCity}>Carregando municípios...</option>
+          ) : (
+            availableCities.map((cityName) => (
+              <option key={cityName} value={cityName}>
+                {cityName}
+              </option>
+            ))
+          )}
+        </select>
+
+        {!isViewingHomeCity && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              applyFeedFilters({
+                city: currentUser.city,
+                state: currentUser.state,
+                sportId: selectedSportId,
+                type: selectedType,
+              })
+            }
+            className="h-8 gap-1 px-2 text-xs text-primary"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>
+              Minha cidade ({currentUser.city}/{currentUser.state})
+            </span>
+          </Button>
+        )}
       </div>
 
       {feedError && (
@@ -636,7 +783,7 @@ export function FeedTimeline({
           <form onSubmit={handlePublishPost}>
             <CardHeader className="pb-3">
               <h2 className="text-base font-semibold">
-                Publicar na comunidade de {currentUser.city}/{currentUser.state}
+                Publicar na comunidade de {activeCity}/{activeState}
               </h2>
             </CardHeader>
 
@@ -733,42 +880,55 @@ export function FeedTimeline({
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <Label
-                  htmlFor="postImageUpload"
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent"
-                >
-                  {isUploadingImage ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Enviando foto...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      <span>
-                        {postImageUrl ? "Trocar foto" : "Anexar foto (opcional)"}
-                      </span>
-                    </>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Label
+                    htmlFor="postImageUpload"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    {isUploadingImage ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Enviando foto...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>
+                          {postImageUrl ? "Trocar foto" : "Anexar foto (opcional)"}
+                        </span>
+                      </>
+                    )}
+                  </Label>
+                  <input
+                    id="postImageUpload"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleUploadPostImage}
+                    disabled={isUploadingImage || isPublishing}
+                    className="sr-only"
+                  />
+
+                  {postImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPostImageUrl(null)}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remover foto anexada
+                    </button>
                   )}
-                </Label>
-                <input
-                  id="postImageUpload"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleUploadPostImage}
-                  disabled={isUploadingImage || isPublishing}
-                  className="sr-only"
-                />
+                </div>
 
                 {postImageUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setPostImageUrl(null)}
-                    className="text-xs text-destructive hover:underline"
-                  >
-                    Remover foto anexada
-                  </button>
+                  <div className="overflow-hidden rounded-lg border bg-muted">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={postImageUrl}
+                      alt="Pré-visualização da imagem"
+                      className="max-h-56 w-full object-cover"
+                    />
+                  </div>
                 )}
               </div>
             </CardContent>
@@ -806,7 +966,14 @@ export function FeedTimeline({
         <select
           aria-label="Filtrar por modalidade"
           value={selectedSportId}
-          onChange={(e) => applyFeedFilters(e.target.value, selectedType)}
+          onChange={(e) =>
+            applyFeedFilters({
+              city: activeCity,
+              state: activeState,
+              sportId: e.target.value,
+              type: selectedType,
+            })
+          }
           disabled={isLoadingFeed}
           className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-medium"
         >
@@ -822,10 +989,12 @@ export function FeedTimeline({
           aria-label="Filtrar por tipo de publicação"
           value={selectedType}
           onChange={(e) =>
-            applyFeedFilters(
-              selectedSportId,
-              e.target.value as FeedPostTypeValue | ""
-            )
+            applyFeedFilters({
+              city: activeCity,
+              state: activeState,
+              sportId: selectedSportId,
+              type: e.target.value as FeedPostTypeValue | "",
+            })
           }
           disabled={isLoadingFeed}
           className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-medium"
@@ -853,11 +1022,11 @@ export function FeedTimeline({
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Trophy className="h-10 w-10 text-muted-foreground/60" />
             <h3 className="mt-3 text-base font-semibold">
-              Nenhuma atividade encontrada nesta região
+              Nenhuma atividade encontrada em {activeCity}/{activeState}
             </h3>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
               Seja o primeiro a publicar um aviso, recrutar jogadores para seu
-              time ou criar um campeonato em {currentUser.city}/{currentUser.state}.
+              time ou criar um campeonato nesta cidade.
             </p>
           </CardContent>
         </Card>
@@ -970,7 +1139,7 @@ export function FeedTimeline({
                               post.championship.registrationFeeCents
                             )}
                           </strong>{" "}
-                          • Início:{" "}
+                          - Início:{" "}
                           {new Intl.DateTimeFormat("pt-BR").format(
                             new Date(post.championship.startDate)
                           )}

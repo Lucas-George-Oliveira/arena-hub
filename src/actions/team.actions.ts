@@ -9,6 +9,7 @@ import {
   type TeamMember,
 } from "@/generated/prisma/client";
 import { AuthError, requireUser } from "@/lib/auth/rbac";
+import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import { ensurePlayerSportProfile } from "@/services/gamification.service";
 import {
@@ -85,12 +86,17 @@ export async function createTeamAction(
     const currentUser = await requireUser({ mode: "throw" });
     const input = createTeamSchema.parse(rawInput);
 
+    const resolvedLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+
     const team = await createTeamWithCaptain({
       captainId: currentUser.id,
       name: input.name,
       sportId: input.sportId,
-      city: input.city,
-      state: input.state,
+      city: resolvedLocation.city,
+      state: resolvedLocation.state,
       skillLevel: input.skillLevel,
       description: input.description ?? null,
       logoUrl: input.logoUrl ?? null,
@@ -124,12 +130,17 @@ export async function updateTeamAction(
 
     const existingTeam = await assertTeamManager(input.teamId, currentUser.id);
 
+    const resolvedLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+
     const updatedTeam = await prisma.team.update({
       where: { id: existingTeam.id },
       data: {
         name: input.name,
-        city: input.city,
-        state: input.state,
+        city: resolvedLocation.city,
+        state: resolvedLocation.state,
         skillLevel: input.skillLevel,
         description: input.description ?? null,
         logoUrl:

@@ -89,6 +89,7 @@ export default async function VenueDetailPage({
     state: venue.state,
     zipCode: venue.zipCode,
     coverImageUrl: venue.coverImageUrl,
+    galleryUrls: venue.galleryUrls,
     hourlyRateCents: venue.hourlyRateCents,
     phone: venue.phone,
     whatsapp: venue.whatsapp,

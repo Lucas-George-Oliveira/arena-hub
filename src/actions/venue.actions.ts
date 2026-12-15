@@ -16,6 +16,7 @@ import {
   requireRole,
   requireUser,
 } from "@/lib/auth/rbac";
+import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import {
   assertVenueOwner,
@@ -100,14 +101,19 @@ export async function createVenueAction(
     });
     const input = createVenueSchema.parse(rawInput);
 
+    const resolvedLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+
     const venue = await createVenue({
       ownerId: currentUser.id,
       name: input.name,
       description: input.description ?? null,
       address: input.address,
       neighborhood: input.neighborhood ?? null,
-      city: input.city,
-      state: input.state,
+      city: resolvedLocation.city,
+      state: resolvedLocation.state,
       zipCode: input.zipCode ?? null,
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
@@ -171,6 +177,13 @@ export async function updateVenueAction(
       }
     }
 
+    const resolvedCityInput = input.city ?? existingVenue.city;
+    const resolvedStateInput = input.state ?? existingVenue.state;
+    const resolvedLocation =
+      input.city !== undefined || input.state !== undefined
+        ? await resolveOfficialCityName(resolvedCityInput, resolvedStateInput)
+        : { city: existingVenue.city, state: existingVenue.state };
+
     const updatedVenue = await prisma.$transaction(async (tx) => {
       const venue = await tx.venue.update({
         where: { id: existingVenue.id },
@@ -185,8 +198,8 @@ export async function updateVenueAction(
             input.neighborhood !== undefined
               ? input.neighborhood
               : existingVenue.neighborhood,
-          city: input.city ?? existingVenue.city,
-          state: input.state ?? existingVenue.state,
+          city: resolvedLocation.city,
+          state: resolvedLocation.state,
           zipCode:
             input.zipCode !== undefined ? input.zipCode : existingVenue.zipCode,
           latitude:

@@ -23,6 +23,7 @@ import {
   updateProfileAction,
   upsertPlayerSportProfileAction,
 } from "@/actions/profile.actions";
+import { LocationSelect } from "@/components/shared/location-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -189,7 +190,7 @@ export function ProfileDetailClient({
     try {
       const uploaded = await uploadPublicImage({
         bucket: "avatars",
-        folder: `users/${profile.id}`,
+        folder: profile.id,
         file,
       });
       setAvatarUrl(uploaded.publicUrl);
@@ -452,32 +453,16 @@ export function ProfileDetailClient({
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="profCity">Cidade *</Label>
-                  <Input
-                    id="profCity"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
+                <div className="sm:col-span-2">
+                  <LocationSelect
+                    stateValue={state}
+                    cityValue={city}
+                    onStateChange={setState}
+                    onCityChange={setCity}
+                    stateLabel="Estado (UF) *"
+                    cityLabel="Município (IBGE) *"
                     disabled={isSavingProfile}
                   />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="profState">Estado (UF) *</Label>
-                  <select
-                    id="profState"
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    disabled={isSavingProfile}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                  >
-                    {BRAZILIAN_STATES.map((uf) => (
-                      <option key={uf} value={uf}>
-                        {uf}
-                      </option>
-                    ))}
-                  </select>
                 </div>
               </div>
 
@@ -494,26 +479,56 @@ export function ProfileDetailClient({
                 />
               </div>
 
-              <div className="flex items-center gap-3">
-                <Label
-                  htmlFor="profAvatarUpload"
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent"
-                >
-                  {isUploadingAvatar ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-muted text-xs font-bold text-primary">
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarUrl}
+                      alt={fullName}
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
-                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>{fullName.slice(0, 2).toUpperCase()}</span>
                   )}
-                  <span>Alterar Foto de Perfil</span>
-                </Label>
-                <input
-                  id="profAvatarUpload"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleUploadAvatar}
-                  disabled={isUploadingAvatar || isSavingProfile}
-                  className="sr-only"
-                />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label
+                    htmlFor="profAvatarUpload"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    {isUploadingAvatar ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {avatarUrl
+                        ? "Alterar Foto de Perfil"
+                        : "Enviar Foto de Perfil"}
+                    </span>
+                  </Label>
+                  <input
+                    id="profAvatarUpload"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleUploadAvatar}
+                    disabled={isUploadingAvatar || isSavingProfile}
+                    className="sr-only"
+                  />
+
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl(null)}
+                      disabled={isUploadingAvatar || isSavingProfile}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remover foto
+                    </button>
+                  )}
+                </div>
               </div>
             </CardContent>
             <CardFooter className="justify-end gap-2 border-t pt-4">

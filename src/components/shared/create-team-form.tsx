@@ -8,12 +8,12 @@ import {
   ArrowLeft,
   GraduationCap,
   Loader2,
-  MapPin,
   Megaphone,
   Shield,
   Upload,
 } from "lucide-react";
 import { createTeamAction } from "@/actions/team.actions";
+import { LocationSelect } from "@/components/shared/location-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -210,26 +210,38 @@ export function CreateTeamForm({
               </div>
 
               <div className="space-y-1.5">
-                <Label
-                  htmlFor="teamLogoUpload"
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium shadow-xs hover:bg-accent"
-                >
-                  {isUploadingLogo ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Enviando escudo...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>
-                        {logoUrl
-                          ? "Alterar escudo da equipe"
-                          : "Enviar escudo / brasão (opcional)"}
-                      </span>
-                    </>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label
+                    htmlFor="teamLogoUpload"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium shadow-xs hover:bg-accent"
+                  >
+                    {isUploadingLogo ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Enviando escudo...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>
+                          {logoUrl
+                            ? "Alterar escudo da equipe"
+                            : "Enviar escudo / brasão (opcional)"}
+                        </span>
+                      </>
+                    )}
+                  </Label>
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoUrl(null)}
+                      disabled={isUploadingLogo || isSubmitting}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remover escudo
+                    </button>
                   )}
-                </Label>
+                </div>
                 <input
                   id="teamLogoUpload"
                   type="file"
@@ -239,7 +251,7 @@ export function CreateTeamForm({
                   className="sr-only"
                 />
                 <p className="text-xs text-muted-foreground">
-                  JPG, PNG ou WEBP até 2MB.
+                  JPG, PNG ou WEBP até 5MB.
                 </p>
               </div>
             </div>
@@ -288,46 +300,28 @@ export function CreateTeamForm({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="teamCity">Cidade Sede *</Label>
-                <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="teamCity"
-                    placeholder="Ex.: Goiânia"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                    className="pl-9"
-                  />
-                </div>
-                {fieldErrors.city && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.city[0]}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="teamState">Estado (UF) *</Label>
-                <select
-                  id="teamState"
-                  value={state}
-                  onChange={(e) =>
-                    setState(e.target.value as (typeof BRAZILIAN_STATES)[number])
-                  }
-                  disabled={isSubmitting}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                >
-                  {BRAZILIAN_STATES.map((uf) => (
-                    <option key={uf} value={uf}>
-                      {uf}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="space-y-1.5">
+              <LocationSelect
+                stateValue={state}
+                cityValue={city}
+                onStateChange={(uf) =>
+                  setState((uf || "GO") as (typeof BRAZILIAN_STATES)[number])
+                }
+                onCityChange={setCity}
+                stateLabel="Estado Sede (UF) *"
+                cityLabel="Município Sede (IBGE) *"
+                disabled={isSubmitting}
+              />
+              {fieldErrors.city && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.city[0]}
+                </p>
+              )}
+              {fieldErrors.state && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.state[0]}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">

@@ -161,16 +161,19 @@ export const updateVenueSchema = z.object({
 });
 
 export const searchVenuesSchema = z.object({
-  city: z.string().trim().min(2, "Informe a cidade para buscar arenas."),
+  city: z.string().trim().max(80).optional(),
   state: z
     .string()
     .trim()
     .toUpperCase()
     .refine(
-      (val): val is (typeof BRAZILIAN_STATES)[number] =>
+      (val) =>
+        val === "" ||
         BRAZILIAN_STATES.includes(val as (typeof BRAZILIAN_STATES)[number]),
       { message: "UF inválida." }
-    ),
+    )
+    .optional(),
+  q: z.string().trim().max(120).optional(),
   sportId: z.string().trim().optional(),
   onlyVerified: z.boolean().default(false),
   limit: z.number().int().min(1).max(50).default(24),

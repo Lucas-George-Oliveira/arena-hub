@@ -3,13 +3,13 @@ import {
   Crown,
   MapPin,
   Plus,
-  Search,
   Shield,
   Swords,
   Users,
 } from "lucide-react";
+import { TeamsFilterBar } from "@/components/shared/teams-filter-bar";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -18,7 +18,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { SkillLevel } from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
@@ -47,15 +46,29 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
   const user = await requireUser({ mode: "redirect" });
   const params = await searchParams;
 
-  const selectedCity = params.city?.trim() || user.city;
-  const rawState = params.state?.trim().toUpperCase() || user.state;
-  const selectedState = (BRAZILIAN_STATES as readonly string[]).includes(
-    rawState
-  )
-    ? rawState
+  const hasLocationParams =
+    params.state !== undefined || params.city !== undefined;
+  const selectedCity = hasLocationParams
+    ? (params.city?.trim() ?? "")
+    : user.city;
+  const rawState = hasLocationParams
+    ? (params.state?.trim().toUpperCase() ?? "")
     : user.state;
+  const selectedState =
+    rawState && (BRAZILIAN_STATES as readonly string[]).includes(rawState)
+      ? rawState
+      : "";
   const selectedSportId = params.sportId?.trim() || "";
   const searchQuery = params.q?.trim() || "";
+
+  const locationLabel =
+    selectedCity && selectedState
+      ? `${selectedCity}/${selectedState}`
+      : selectedState
+        ? `Estado ${selectedState}`
+        : selectedCity
+          ? selectedCity
+          : "Todas as Localidades";
 
   const [sports, rawMemberships, regionalTeams] = await Promise.all([
     prisma.sport.findMany({
@@ -86,8 +99,10 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
     }),
     prisma.team.findMany({
       where: {
-        city: { equals: selectedCity, mode: "insensitive" },
-        state: selectedState,
+        ...(selectedCity
+          ? { city: { equals: selectedCity, mode: "insensitive" } }
+          : {}),
+        ...(selectedState ? { state: selectedState } : {}),
         ...(selectedSportId ? { sportId: selectedSportId } : {}),
         ...(searchQuery
           ? {
@@ -281,7 +296,7 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-bold">
-            Equipes em {selectedCity}/{selectedState}
+            Equipes em {locationLabel}
           </h2>
           <p className="text-xs text-muted-foreground">
             Busque adversários na mesma modalidade e nível competitivo para
@@ -292,115 +307,20 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
         {/* Barra de Filtros */}
         <Card>
           <CardContent className="pt-5">
-            <form
-              method="GET"
-              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
-            >
-              <div className="space-y-1">
-                <label
-                  htmlFor="teams-city"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Cidade
-                </label>
-                <Input
-                  id="teams-city"
-                  name="city"
-                  defaultValue={selectedCity}
-                  placeholder="Ex.: Goiânia"
-                  className="h-9"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="teams-state"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Estado (UF)
-                </label>
-                <select
-                  id="teams-state"
-                  name="state"
-                  defaultValue={selectedState}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                >
-                  {BRAZILIAN_STATES.map((uf) => (
-                    <option key={uf} value={uf}>
-                      {uf}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="teams-sport"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Modalidade
-                </label>
-                <select
-                  id="teams-sport"
-                  name="sportId"
-                  defaultValue={selectedSportId}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                >
-                  <option value="">Todas as modalidades</option>
-                  {sports.map((sport) => (
-                    <option key={sport.id} value={sport.id}>
-                      {sport.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="teams-q"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Nome do Time
-                </label>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="teams-q"
-                    name="q"
-                    defaultValue={searchQuery}
-                    placeholder="Buscar time..."
-                    className="h-9 pl-8"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-end gap-2">
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="h-9 flex-1 font-semibold"
-                >
-                  Filtrar
-                </Button>
-                <Link
-                  href="/teams"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "h-9"
-                  )}
-                >
-                  Limpar
-                </Link>
-              </div>
-            </form>
+            <TeamsFilterBar
+              initialState={selectedState}
+              initialCity={selectedCity}
+              initialSportId={selectedSportId}
+              initialQuery={searchQuery}
+              sports={sports}
+            />
           </CardContent>
         </Card>
 
         {regionalTeams.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="py-10 text-center text-sm text-muted-foreground">
-              Nenhuma equipe encontrada com esses filtros em {selectedCity}/
-              {selectedState}.
+              Nenhuma equipe encontrada com esses filtros em {locationLabel}.
             </CardContent>
           </Card>
         ) : (

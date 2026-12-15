@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
+  ChampionshipScope,
   ChampionshipStatus,
   FeedPostType,
   RegistrationStatus,
@@ -11,10 +12,19 @@ import {
   type ChampionshipRegistration,
 } from "@/generated/prisma/client";
 import { AuthError, requireRole } from "@/lib/auth/rbac";
+import {
+  BRAZIL_REGIONS,
+  BRAZIL_STATES,
+  formatCityState,
+  getStatesByRegions,
+  resolveOfficialCityName,
+  type RegionCode,
+} from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import {
   advanceGroupStageToKnockout,
   assertChampionshipOrganizer,
+  assertTeamChampionshipGeographicEligibility,
   createChampionship,
   finalizeChampionship,
   generateChampionshipSchedule,
@@ -92,6 +102,67 @@ export async function createChampionshipAction(
     const currentUser = await requireRole(UserRole.ORGANIZER, { mode: "throw" });
     const input = createChampionshipSchema.parse(rawInput);
 
+    const resolvedHostLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+    const normalizedCity = resolvedHostLocation.city;
+    const normalizedState = resolvedHostLocation.state;
+    const resolvedScope = input.scope as ChampionshipScope;
+    const normalizedTargetCities = input.targetCities
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const normalizedTargetStates = input.targetStates
+      .map((uf) => uf.trim().toUpperCase())
+      .filter(Boolean);
+    const normalizedTargetRegions = input.targetRegions
+      .map((region) => region.trim().toUpperCase())
+      .filter(Boolean);
+
+    let resolvedTargetCities = normalizedTargetCities;
+    let resolvedTargetStates = normalizedTargetStates;
+    let resolvedTargetRegions = normalizedTargetRegions;
+
+    if (resolvedScope === ChampionshipScope.MUNICIPAL) {
+      if (resolvedTargetCities.length === 0) {
+        resolvedTargetCities = [formatCityState(normalizedCity, normalizedState)];
+      }
+      if (resolvedTargetStates.length === 0) {
+        resolvedTargetStates = [normalizedState];
+      }
+    } else if (resolvedScope === ChampionshipScope.INTERMUNICIPAL) {
+      const hostCityFormatted = formatCityState(normalizedCity, normalizedState);
+      resolvedTargetCities = Array.from(
+        new Set([hostCityFormatted, ...normalizedTargetCities])
+      );
+      if (resolvedTargetStates.length === 0) {
+        resolvedTargetStates = Array.from(
+          new Set(
+            resolvedTargetCities.map(
+              (item) => item.split(" - ").pop()?.trim().toUpperCase() || normalizedState
+            )
+          )
+        );
+      }
+    } else if (resolvedScope === ChampionshipScope.STATE) {
+      if (resolvedTargetStates.length === 0) {
+        resolvedTargetStates = [normalizedState];
+      }
+    } else if (resolvedScope === ChampionshipScope.REGIONAL) {
+      if (resolvedTargetStates.length === 0 && resolvedTargetRegions.length > 0) {
+        resolvedTargetStates = getStatesByRegions(
+          resolvedTargetRegions as RegionCode[]
+        );
+      }
+    } else if (resolvedScope === ChampionshipScope.NATIONAL) {
+      if (resolvedTargetRegions.length === 0) {
+        resolvedTargetRegions = BRAZIL_REGIONS.map((r) => r.code);
+      }
+      if (resolvedTargetStates.length === 0) {
+        resolvedTargetStates = BRAZIL_STATES.map((s) => s.uf);
+      }
+    }
+
     const championship = await createChampionship({
       organizerId: currentUser.id,
       name: input.name,
@@ -100,8 +171,12 @@ export async function createChampionshipAction(
       description: input.description ?? null,
       rulesText: input.rulesText ?? null,
       bannerUrl: input.bannerUrl ?? null,
-      city: input.city,
-      state: input.state,
+      city: normalizedCity,
+      state: normalizedState,
+      scope: resolvedScope,
+      targetCities: resolvedTargetCities,
+      targetStates: resolvedTargetStates,
+      targetRegions: resolvedTargetRegions,
       format: input.format,
       minTeams: input.minTeams,
       maxTeams: input.maxTeams,
@@ -272,6 +347,13 @@ export async function reviewChampionshipRegistrationAction(
       where: { id: input.registrationId },
       include: {
         championship: true,
+        team: {
+          select: {
+            id: true,
+            city: true,
+            state: true,
+          },
+        },
       },
     });
 
@@ -300,6 +382,11 @@ export async function reviewChampionshipRegistrationAction(
     }
 
     if (input.decision === "APPROVE") {
+      assertTeamChampionshipGeographicEligibility(
+        registration.team,
+        registration.championship
+      );
+
       const approvedCount = await prisma.championshipRegistration.count({
         where: {
           championshipId: registration.championshipId,

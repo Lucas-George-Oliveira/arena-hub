@@ -1,6 +1,7 @@
 import {
   BracketStage,
   ChampionshipFormat,
+  ChampionshipScope,
   ChampionshipStatus,
   FeedPostType,
   MatchStatus,
@@ -11,6 +12,7 @@ import {
   UserRole,
 } from "@/generated/prisma/client";
 import { AuthError, hasRole } from "@/lib/auth/rbac";
+import { checkTeamChampionshipGeographicEligibility } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import {
   applyMatchStatsToPlayers,
@@ -78,6 +80,25 @@ export async function assertChampionshipOrganizer(
   }
 
   return championship;
+}
+
+export { checkTeamChampionshipGeographicEligibility };
+
+export function assertTeamChampionshipGeographicEligibility(
+  team: { city: string; state: string },
+  championship: {
+    city: string;
+    state: string;
+    scope: ChampionshipScope;
+    targetCities: string[];
+    targetStates: string[];
+    targetRegions: string[];
+  }
+) {
+  const check = checkTeamChampionshipGeographicEligibility(team, championship);
+  if (!check.eligible) {
+    throw new Error(check.reason);
+  }
 }
 
 function shuffleArray<T>(items: T[]): T[] {
@@ -307,6 +328,29 @@ async function createKnockoutBracketTree(
   }
 }
 
+function buildScopeSummary(params: {
+  scope: ChampionshipScope;
+  city: string;
+  state: string;
+  targetCities: string[];
+  targetStates: string[];
+  targetRegions: string[];
+}): string {
+  switch (params.scope) {
+    case ChampionshipScope.INTERMUNICIPAL:
+      return `Torneio intermunicipal abrangendo ${params.targetCities.join(", ")}.`;
+    case ChampionshipScope.STATE:
+      return `Campeonato estadual (${params.targetStates.join(", ") || params.state}) com sede em ${params.city}/${params.state}.`;
+    case ChampionshipScope.REGIONAL:
+      return `Torneio regional (${params.targetRegions.join(", ")}) sediado em ${params.city}/${params.state}.`;
+    case ChampionshipScope.NATIONAL:
+      return `Campeonato de abrangência nacional sediado em ${params.city}/${params.state}.`;
+    case ChampionshipScope.MUNICIPAL:
+    default:
+      return `Torneio oficial em ${params.city}/${params.state}.`;
+  }
+}
+
 /**
  * Cria um novo campeonato configurado pelo organizador e publica no feed se aberto.
  */
@@ -320,6 +364,10 @@ export async function createChampionship(params: {
   bannerUrl?: string | null;
   city: string;
   state: string;
+  scope?: ChampionshipScope;
+  targetCities?: string[];
+  targetStates?: string[];
+  targetRegions?: string[];
   format: ChampionshipFormat;
   minTeams: number;
   maxTeams: number;
@@ -359,6 +407,13 @@ export async function createChampionship(params: {
       ? ChampionshipStatus.OPEN_REGISTRATION
       : ChampionshipStatus.DRAFT;
 
+    const normalizedCity = params.city.trim();
+    const normalizedState = params.state.trim().toUpperCase();
+    const resolvedScope = params.scope ?? ChampionshipScope.MUNICIPAL;
+    const resolvedTargetCities = params.targetCities ?? [];
+    const resolvedTargetStates = params.targetStates ?? [];
+    const resolvedTargetRegions = params.targetRegions ?? [];
+
     const championship = await tx.championship.create({
       data: {
         organizerId: params.organizerId,
@@ -369,8 +424,12 @@ export async function createChampionship(params: {
         description: params.description ?? null,
         rulesText: params.rulesText ?? null,
         bannerUrl: params.bannerUrl ?? null,
-        city: params.city.trim(),
-        state: params.state.trim().toUpperCase(),
+        city: normalizedCity,
+        state: normalizedState,
+        scope: resolvedScope,
+        targetCities: resolvedTargetCities,
+        targetStates: resolvedTargetStates,
+        targetRegions: resolvedTargetRegions,
         format: params.format,
         status,
         minTeams: params.minTeams,
@@ -388,6 +447,15 @@ export async function createChampionship(params: {
     });
 
     if (status === ChampionshipStatus.OPEN_REGISTRATION) {
+      const scopeSummary = buildScopeSummary({
+        scope: resolvedScope,
+        city: championship.city,
+        state: championship.state,
+        targetCities: resolvedTargetCities,
+        targetStates: resolvedTargetStates,
+        targetRegions: resolvedTargetRegions,
+      });
+
       await tx.feedPost.create({
         data: {
           authorId: params.organizerId,
@@ -395,7 +463,7 @@ export async function createChampionship(params: {
           title: `Inscrições Abertas: ${championship.name} (${sport.name})`,
           content:
             params.description?.trim() ||
-            `Torneio oficial de ${sport.name} em ${championship.city}/${championship.state}. Garanta a vaga da sua equipe!`,
+            `${scopeSummary} Garanta a vaga da sua equipe!`,
           imageUrl: championship.bannerUrl,
           city: championship.city,
           state: championship.state,

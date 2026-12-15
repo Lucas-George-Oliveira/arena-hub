@@ -91,6 +91,14 @@ enum ChampionshipStatus {
   CANCELLED
 }
 
+enum ChampionshipScope {
+  MUNICIPAL      // Cidade única
+  INTERMUNICIPAL // Várias cidades selecionadas
+  STATE          // Estadual (UF inteira)
+  REGIONAL       // Macrorregiões (ex: Norte + Centro-Oeste)
+  NATIONAL       // Nacional (todo o Brasil)
+}
+
 enum RegistrationStatus {
   PENDING_PAYMENT
   PENDING_APPROVAL
@@ -475,6 +483,10 @@ model Championship {
   bannerUrl            String?
   city                 String
   state                String             @db.VarChar(2)
+  scope                ChampionshipScope  @default(MUNICIPAL)
+  targetCities         String[]           @default([]) // Ex: ["Goiânia - GO", "Anápolis - GO"]
+  targetStates         String[]           @default([]) // Ex: ["TO"] ou ["GO", "TO"]
+  targetRegions        String[]           @default([]) // Ex: ["NORTE", "CENTRO_OESTE"]
   format               ChampionshipFormat
   status               ChampionshipStatus @default(DRAFT)
   maxTeams             Int

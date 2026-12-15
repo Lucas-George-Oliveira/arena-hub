@@ -2,16 +2,15 @@ import Link from "next/link";
 import {
   Calendar,
   Compass,
-  MapPin,
-  Search,
-  ShieldCheck,
   Sparkles,
   Swords,
   Trophy,
   Users,
 } from "lucide-react";
+import { ExploreFilterBar } from "@/components/shared/explore-filter-bar";
+import { ExploreVenuesSection } from "@/components/shared/explore-venues-section";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -20,14 +19,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
+  ChampionshipScope,
   ChampionshipStatus,
   SkillLevel,
   TeamMemberStatus,
 } from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth/rbac";
+import {
+  formatCityState,
+  getRegionByState,
+  resolveOfficialCityName,
+} from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
+import { searchLocalVenues } from "@/services/feed-boost.service";
 import { cn } from "@/lib/utils";
 import { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
@@ -57,6 +62,14 @@ const SKILL_LEVEL_LABELS: Record<SkillLevel, string> = {
   COMPETITIVE: "Competitivo",
 };
 
+const SCOPE_LABELS: Record<ChampionshipScope, string> = {
+  MUNICIPAL: "Municipal",
+  INTERMUNICIPAL: "Intermunicipal",
+  STATE: "Estadual",
+  REGIONAL: "Regional",
+  NATIONAL: "Nacional",
+};
+
 function formatCurrencyBRL(cents: number): string {
   if (cents <= 0) return "Gratuita";
   return new Intl.NumberFormat("pt-BR", {
@@ -69,13 +82,22 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
   const user = await requireUser({ mode: "redirect" });
   const params = await searchParams;
 
-  const selectedCity = params.city?.trim() || user.city;
+  const rawCity = params.city?.trim() || user.city;
   const rawState = params.state?.trim().toUpperCase() || user.state;
   const selectedState = (BRAZILIAN_STATES as readonly string[]).includes(
     rawState
   )
     ? rawState
     : user.state;
+  const resolvedLocation = await resolveOfficialCityName(rawCity, selectedState);
+  const selectedCity = resolvedLocation.city;
+  const cityStateCandidates = Array.from(
+    new Set([
+      formatCityState(rawCity, selectedState),
+      formatCityState(selectedCity, selectedState),
+    ])
+  );
+  const selectedRegion = getRegionByState(selectedState);
   const selectedSportId = params.sportId?.trim() || "";
   const searchQuery = params.q?.trim() || "";
 
@@ -92,8 +114,40 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
     }),
     prisma.championship.findMany({
       where: {
-        city: { equals: selectedCity, mode: "insensitive" },
-        state: selectedState,
+        OR: [
+          {
+            city: { equals: selectedCity, mode: "insensitive" },
+            state: selectedState,
+          },
+          {
+            scope: ChampionshipScope.INTERMUNICIPAL,
+            targetCities: { hasSome: cityStateCandidates },
+          },
+          {
+            scope: ChampionshipScope.STATE,
+            OR: [
+              { targetStates: { has: selectedState } },
+              {
+                AND: [
+                  { targetStates: { isEmpty: true } },
+                  { state: selectedState },
+                ],
+              },
+            ],
+          },
+          {
+            scope: ChampionshipScope.REGIONAL,
+            OR: [
+              { targetStates: { has: selectedState } },
+              ...(selectedRegion
+                ? [{ targetRegions: { has: selectedRegion } }]
+                : []),
+            ],
+          },
+          {
+            scope: ChampionshipScope.NATIONAL,
+          },
+        ],
         status: {
           in: [
             ChampionshipStatus.OPEN_REGISTRATION,
@@ -115,13 +169,13 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       include: {
         sport: { select: { id: true, name: true } },
         _count: {
-            select: {
-                registrations: {
-                    where: {
-                        status: "APPROVED",
-                    },
-                },
+          select: {
+            registrations: {
+              where: {
+                status: "APPROVED",
+              },
             },
+          },
         },
       },
       orderBy: [
@@ -131,42 +185,12 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       ],
       take: 12,
     }),
-    prisma.venue.findMany({
-      where: {
-        city: { equals: selectedCity, mode: "insensitive" },
-        state: selectedState,
-        ...(selectedSportId
-          ? {
-              sports: {
-                some: { sportId: selectedSportId },
-              },
-            }
-          : {}),
-        ...(searchQuery
-          ? {
-              OR: [
-                { name: { contains: searchQuery, mode: "insensitive" } },
-                {
-                  neighborhood: { contains: searchQuery, mode: "insensitive" },
-                },
-                { address: { contains: searchQuery, mode: "insensitive" } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        sports: {
-          include: {
-            sport: { select: { id: true, name: true } },
-          },
-        },
-      },
-      orderBy: [
-        { isBoosted: "desc" },
-        { isVerified: "desc" },
-        { name: "asc" },
-      ],
-      take: 12,
+    searchLocalVenues({
+      city: selectedCity,
+      state: selectedState,
+      q: searchQuery || undefined,
+      sportId: selectedSportId || undefined,
+      limit: 12,
     }),
     prisma.team.findMany({
       where: {
@@ -219,103 +243,13 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       {/* Formulário de Busca e Filtro Regional */}
       <Card>
         <CardContent className="pt-5">
-          <form
-            method="GET"
-            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
-          >
-            <div className="space-y-1">
-              <label
-                htmlFor="explore-city"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Cidade
-              </label>
-              <Input
-                id="explore-city"
-                name="city"
-                defaultValue={selectedCity}
-                placeholder="Ex.: Goiânia"
-                className="h-9"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="explore-state"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Estado (UF)
-              </label>
-              <select
-                id="explore-state"
-                name="state"
-                defaultValue={selectedState}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-              >
-                {BRAZILIAN_STATES.map((uf) => (
-                  <option key={uf} value={uf}>
-                    {uf}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="explore-sport"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Modalidade
-              </label>
-              <select
-                id="explore-sport"
-                name="sportId"
-                defaultValue={selectedSportId}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-              >
-                <option value="">Todas as modalidades</option>
-                {sports.map((sport) => (
-                  <option key={sport.id} value={sport.id}>
-                    {sport.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="explore-q"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Palavra-chave
-              </label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="explore-q"
-                  name="q"
-                  defaultValue={searchQuery}
-                  placeholder="Nome, bairro..."
-                  className="h-9 pl-8"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-end gap-2">
-              <Button type="submit" className="h-9 flex-1 font-semibold">
-                Filtrar Região
-              </Button>
-              <Link
-                href="/explore"
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "h-9"
-                )}
-              >
-                Limpar
-              </Link>
-            </div>
-          </form>
+          <ExploreFilterBar
+            initialState={selectedState}
+            initialCity={selectedCity}
+            initialSportId={selectedSportId}
+            initialQuery={searchQuery}
+            sports={sports}
+          />
         </CardContent>
       </Card>
 
@@ -369,6 +303,9 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
                       )}
                       <Badge variant="secondary" className="text-xs">
                         {champ.sport.name}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        {SCOPE_LABELS[champ.scope]}
                       </Badge>
                       <Badge variant="outline" className="text-xs">
                         {CHAMPIONSHIP_STATUS_LABELS[champ.status]}
@@ -432,107 +369,14 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
       </section>
 
       {/* Seção 2: Arenas e Quadras */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <MapPin className="h-5 w-5 text-primary" />
-            <h2 className="text-lg font-bold">
-              Arenas & Quadras em {selectedCity}/{selectedState}
-            </h2>
-          </div>
-          <Link
-            href="/venues"
-            className="text-xs font-semibold text-primary hover:underline"
-          >
-            Ver todas →
-          </Link>
-        </div>
-
-        {venues.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              Nenhuma arena cadastrada com esses filtros em {selectedCity}/
-              {selectedState}.
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {venues.map((venue) => {
-              const isActivelyBoosted =
-                venue.isBoosted &&
-                (!venue.boostedUntil || venue.boostedUntil > now);
-
-              return (
-                <Card
-                  key={venue.id}
-                  className={cn(
-                    "flex flex-col justify-between",
-                    isActivelyBoosted &&
-                      "border-amber-500/60 bg-amber-500/[0.03] shadow-sm"
-                  )}
-                >
-                  <CardHeader className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {isActivelyBoosted && (
-                        <Badge className="gap-1 bg-amber-500 text-amber-950 hover:bg-amber-500">
-                          <Sparkles className="h-3 w-3" />
-                          <span>Patrocinado</span>
-                        </Badge>
-                      )}
-                      {venue.isVerified && (
-                        <Badge
-                          variant="secondary"
-                          className="gap-1 text-xs text-emerald-700 dark:text-emerald-300"
-                        >
-                          <ShieldCheck className="h-3 w-3" />
-                          <span>Verificada</span>
-                        </Badge>
-                      )}
-                    </div>
-                    <CardTitle className="text-base">{venue.name}</CardTitle>
-                    <CardDescription className="text-xs">
-                      {venue.address}
-                      {venue.neighborhood ? ` • ${venue.neighborhood}` : ""}
-                    </CardDescription>
-                  </CardHeader>
-
-                  <CardContent>
-                    <div className="flex flex-wrap gap-1">
-                      {venue.sports.length > 0 ? (
-                        venue.sports.map((item) => (
-                          <Badge
-                            key={item.sport.id}
-                            variant="outline"
-                            className="text-[11px]"
-                          >
-                            {item.sport.name}
-                          </Badge>
-                        ))
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          Espaço poliesportivo
-                        </span>
-                      )}
-                    </div>
-                  </CardContent>
-
-                  <CardFooter>
-                    <Link
-                      href={`/venues/${venue.id}`}
-                      className={cn(
-                        buttonVariants({ size: "sm", variant: "outline" }),
-                        "w-full font-semibold"
-                      )}
-                    >
-                      Ver Detalhes da Arena
-                    </Link>
-                  </CardFooter>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      <ExploreVenuesSection
+        key={`${selectedState}-${selectedCity}-${selectedSportId}-${searchQuery}`}
+        initialVenues={venues}
+        city={selectedCity}
+        state={selectedState}
+        sportId={selectedSportId}
+        query={searchQuery}
+      />
 
       {/* Seção 3: Equipes Abertas para Amistosos */}
       <section className="space-y-4">

@@ -1,15 +1,16 @@
 import Link from "next/link";
 import {
   Calendar,
+  Globe2,
   MapPin,
   Plus,
-  Search,
   Trophy,
   Users,
   Wallet,
 } from "lucide-react";
+import { ChampionshipsFilterBar } from "@/components/shared/championships-filter-bar";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -18,16 +19,23 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
   ChampionshipFormat,
+  ChampionshipScope,
   ChampionshipStatus,
+  Prisma,
   RegistrationStatus,
   UserRole,
 } from "@/generated/prisma/client";
 import { hasRole, requireUser } from "@/lib/auth/rbac";
+import {
+  formatCityState,
+  getRegionByState,
+  resolveOfficialCityName,
+} from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
+import { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +44,19 @@ interface ChampionshipsPageProps {
     q?: string;
     sportId?: string;
     status?: string;
+    scope?: string;
+    state?: string;
     city?: string;
   }>;
 }
+
+const SCOPE_LABELS: Record<ChampionshipScope, string> = {
+  MUNICIPAL: "Municipal",
+  INTERMUNICIPAL: "Intermunicipal",
+  STATE: "Estadual",
+  REGIONAL: "Regional",
+  NATIONAL: "Nacional",
+};
 
 const FORMAT_LABELS: Record<ChampionshipFormat, string> = {
   LEAGUE: "Pontos Corridos",
@@ -79,7 +97,17 @@ export default async function ChampionshipsPage({
 
   const queryText = params.q?.trim() ?? "";
   const selectedSportId = params.sportId?.trim() ?? "";
-  const selectedCity = params.city?.trim() ?? "";
+  const rawState = params.state?.trim().toUpperCase() ?? "";
+  const selectedState =
+    rawState && (BRAZILIAN_STATES as readonly string[]).includes(rawState)
+      ? rawState
+      : "";
+  const rawCity = params.city?.trim() ?? "";
+  const selectedCity =
+    rawCity && selectedState
+      ? (await resolveOfficialCityName(rawCity, selectedState)).city
+      : rawCity;
+
   const validStatuses = Object.values(ChampionshipStatus);
   const selectedStatus = validStatuses.includes(
     params.status as ChampionshipStatus
@@ -87,7 +115,81 @@ export default async function ChampionshipsPage({
     ? (params.status as ChampionshipStatus)
     : undefined;
 
+  const validScopes = Object.values(ChampionshipScope);
+  const selectedScope = validScopes.includes(params.scope as ChampionshipScope)
+    ? (params.scope as ChampionshipScope)
+    : undefined;
+
   const canCreateChampionship = hasRole(user, UserRole.ORGANIZER);
+
+  const locationFilters: Prisma.ChampionshipWhereInput[] = [];
+  if (selectedCity && selectedState) {
+    const cityStateCandidates = Array.from(
+      new Set([
+        formatCityState(rawCity, selectedState),
+        formatCityState(selectedCity, selectedState),
+      ])
+    );
+    const selectedRegion = getRegionByState(selectedState);
+
+    locationFilters.push({
+      OR: [
+        {
+          city: { equals: selectedCity, mode: "insensitive" },
+          state: selectedState,
+        },
+        {
+          scope: ChampionshipScope.INTERMUNICIPAL,
+          targetCities: { hasSome: cityStateCandidates },
+        },
+        {
+          scope: ChampionshipScope.STATE,
+          OR: [
+            { targetStates: { has: selectedState } },
+            {
+              AND: [
+                { targetStates: { isEmpty: true } },
+                { state: selectedState },
+              ],
+            },
+          ],
+        },
+        {
+          scope: ChampionshipScope.REGIONAL,
+          OR: [
+            { targetStates: { has: selectedState } },
+            ...(selectedRegion
+              ? [{ targetRegions: { has: selectedRegion } }]
+              : []),
+          ],
+        },
+        {
+          scope: ChampionshipScope.NATIONAL,
+        },
+      ],
+    });
+  } else if (selectedState) {
+    const selectedRegion = getRegionByState(selectedState);
+    locationFilters.push({
+      OR: [
+        { state: selectedState },
+        { targetStates: { has: selectedState } },
+        ...(selectedRegion
+          ? [
+              {
+                scope: ChampionshipScope.REGIONAL,
+                targetRegions: { has: selectedRegion },
+              },
+            ]
+          : []),
+        { scope: ChampionshipScope.NATIONAL },
+      ],
+    });
+  } else if (selectedCity) {
+    locationFilters.push({
+      city: { contains: selectedCity, mode: "insensitive" },
+    });
+  }
 
   const [sports, championships] = await Promise.all([
     prisma.sport.findMany({
@@ -105,10 +207,9 @@ export default async function ChampionshipsPage({
                 { organizerId: user.id },
               ],
             }),
+        ...(selectedScope ? { scope: selectedScope } : {}),
         ...(selectedSportId ? { sportId: selectedSportId } : {}),
-        ...(selectedCity
-          ? { city: { contains: selectedCity, mode: "insensitive" } }
-          : {}),
+        ...(locationFilters.length > 0 ? { AND: locationFilters } : {}),
         ...(queryText
           ? {
               OR: [
@@ -163,58 +264,16 @@ export default async function ChampionshipsPage({
       {/* Filtros */}
       <Card>
         <CardContent className="pt-5">
-          <form method="GET" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="relative lg:col-span-2">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                name="q"
-                defaultValue={queryText}
-                placeholder="Buscar torneio por nome..."
-                className="h-9 pl-9 text-sm"
-              />
-            </div>
-
-            <select
-              name="sportId"
-              defaultValue={selectedSportId}
-              aria-label="Modalidade"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            >
-              <option value="">Todas as modalidades</option>
-              {sports.map((sport) => (
-                <option key={sport.id} value={sport.id}>
-                  {sport.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              name="status"
-              defaultValue={selectedStatus ?? ""}
-              aria-label="Status"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            >
-              <option value="">Todos os status</option>
-              <option value="OPEN_REGISTRATION">Inscrições Abertas</option>
-              <option value="IN_PROGRESS">Em Andamento</option>
-              <option value="FINISHED">Encerrados</option>
-              {canCreateChampionship && (
-                <option value="DRAFT">Meus Rascunhos</option>
-              )}
-            </select>
-
-            <div className="flex gap-2">
-              <Input
-                name="city"
-                defaultValue={selectedCity}
-                placeholder="Cidade..."
-                className="h-9 text-sm"
-              />
-              <Button type="submit" size="sm" className="h-9 shrink-0 px-4">
-                Filtrar
-              </Button>
-            </div>
-          </form>
+          <ChampionshipsFilterBar
+            initialQuery={queryText}
+            initialSportId={selectedSportId}
+            initialStatus={selectedStatus ?? ""}
+            initialScope={selectedScope ?? ""}
+            initialState={selectedState}
+            initialCity={selectedCity}
+            canCreateChampionship={canCreateChampionship}
+            sports={sports}
+          />
         </CardContent>
       </Card>
 
@@ -261,18 +320,24 @@ export default async function ChampionshipsPage({
 
                   <CardHeader className="pb-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge
-                        variant={
-                          champ.status === ChampionshipStatus.OPEN_REGISTRATION
-                            ? "default"
-                            : champ.status === ChampionshipStatus.IN_PROGRESS
-                            ? "secondary"
-                            : "outline"
-                        }
-                        className="text-[11px]"
-                      >
-                        {STATUS_LABELS[champ.status]}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={
+                            champ.status === ChampionshipStatus.OPEN_REGISTRATION
+                              ? "default"
+                              : champ.status === ChampionshipStatus.IN_PROGRESS
+                              ? "secondary"
+                              : "outline"
+                          }
+                          className="text-[11px]"
+                        >
+                          {STATUS_LABELS[champ.status]}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1 text-[11px]">
+                          <Globe2 className="h-3 w-3 text-primary" />
+                          <span>{SCOPE_LABELS[champ.scope]}</span>
+                        </Badge>
+                      </div>
                       <span className="text-[11px] font-medium text-muted-foreground">
                         {FORMAT_LABELS[champ.format]}
                       </span>

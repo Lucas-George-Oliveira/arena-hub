@@ -2,14 +2,12 @@ import Link from "next/link";
 import {
   Award,
   Medal,
-  Search,
   Shield,
   Sparkles,
   Trophy,
-  Users,
 } from "lucide-react";
+import { RankingsFilterBar } from "@/components/shared/rankings-filter-bar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -17,8 +15,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { requireUser } from "@/lib/auth/rbac";
+import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import { getLocalRankings } from "@/services/gamification.service";
 import { BRAZILIAN_STATES } from "@/validations/profile.schema";
@@ -54,13 +52,15 @@ export default async function RankingsPage({
     orderBy: { name: "asc" },
   });
 
-  const selectedCity = params.city?.trim() || user.city;
+  const rawCity = params.city?.trim() || user.city;
   const rawState = params.state?.trim().toUpperCase() || user.state;
   const selectedState = BRAZILIAN_STATES.includes(
     rawState as (typeof BRAZILIAN_STATES)[number]
   )
     ? rawState
     : user.state;
+  const selectedCity = (await resolveOfficialCityName(rawCity, selectedState))
+    .city;
 
   const selectedSportId =
     params.sportId && sports.some((s) => s.id === params.sportId)
@@ -105,59 +105,13 @@ export default async function RankingsPage({
       {/* Filtros de Cidade, UF, Modalidade e Critério */}
       <Card>
         <CardContent className="pt-5">
-          <form method="GET" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                name="city"
-                defaultValue={selectedCity}
-                placeholder="Cidade..."
-                required
-                className="h-9 pl-9 text-sm"
-              />
-            </div>
-
-            <select
-              name="state"
-              defaultValue={selectedState}
-              aria-label="Estado (UF)"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            >
-              {BRAZILIAN_STATES.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf}
-                </option>
-              ))}
-            </select>
-
-            <select
-              name="sportId"
-              defaultValue={selectedSportId}
-              aria-label="Modalidade"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            >
-              {sports.map((sport) => (
-                <option key={sport.id} value={sport.id}>
-                  {sport.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              name="sortBy"
-              defaultValue={selectedSortBy}
-              aria-label="Critério de Atletas"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            >
-              <option value="ratingPoints">Atletas por Rating (Pontos)</option>
-              <option value="goalsOrPoints">Atletas por Gols / Pontos</option>
-              <option value="mvpCount">Atletas por Prêmios MVP</option>
-            </select>
-
-            <Button type="submit" size="sm" className="h-9 font-semibold">
-              Atualizar Ranking
-            </Button>
-          </form>
+          <RankingsFilterBar
+            initialState={selectedState}
+            initialCity={selectedCity}
+            initialSportId={selectedSportId}
+            initialSortBy={selectedSortBy}
+            sports={sports}
+          />
         </CardContent>
       </Card>
 

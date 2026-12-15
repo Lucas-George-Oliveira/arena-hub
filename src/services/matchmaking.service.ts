@@ -8,6 +8,7 @@ import {
   TeamMemberRole,
   TeamMemberStatus,
 } from "@/generated/prisma/client";
+import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import {
   applyMatchStatsToPlayers,
@@ -438,14 +439,16 @@ export async function createFriendlyChallenge(params: {
     }
   }
 
+  const resolvedLocation = await resolveOfficialCityName(city, state);
+
   return prisma.friendlyChallenge.create({
     data: {
       sportId: challengerTeam.sportId,
       challengerTeamId: challengerTeam.id,
       challengedTeamId: challengedTeamId ?? null,
       proposedVenueId: proposedVenueId ?? null,
-      city: city.trim(),
-      state: state.trim().toUpperCase(),
+      city: resolvedLocation.city,
+      state: resolvedLocation.state,
       proposedDate,
       skillLevel,
       notes: notes ?? null,

@@ -7,11 +7,14 @@ import {
   Building2,
   CheckCircle2,
   ImagePlus,
+  Images,
   Loader2,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import { createVenueAction, updateVenueAction } from "@/actions/venue.actions";
+import { LocationSelect } from "@/components/shared/location-select";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -58,6 +61,7 @@ export interface VenueFormInitialData {
   state: string;
   zipCode: string | null;
   coverImageUrl: string | null;
+  galleryUrls?: string[];
   hourlyRateCents: number | null;
   phone: string | null;
   whatsapp: string | null;
@@ -121,6 +125,9 @@ export function VenueForm({
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(
     initialData?.coverImageUrl ?? null
   );
+  const [galleryUrls, setGalleryUrls] = useState<string[]>(
+    initialData?.galleryUrls ?? []
+  );
   const [publishAnnouncementPost, setPublishAnnouncementPost] = useState(true);
 
   const [amenities, setAmenities] = useState<VenueAmenitiesState>({
@@ -147,6 +154,7 @@ export function VenueForm({
   );
 
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isUploadingGallery, setIsUploadingGallery] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -214,6 +222,49 @@ export function VenueForm({
     }
   }
 
+  async function handleUploadGallery(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) return;
+
+    const remainingSlots = Math.max(0, 8 - galleryUrls.length);
+    if (remainingSlots === 0) {
+      setErrorMessage("Limite máximo de 8 fotos na galeria atingido.");
+      return;
+    }
+
+    const selectedFiles = files.slice(0, remainingSlots);
+    setErrorMessage(null);
+    setIsUploadingGallery(true);
+
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of selectedFiles) {
+        const uploaded = await uploadPublicImage({
+          bucket: "venue-photos",
+          folder: `venues/${userId}/gallery`,
+          file,
+        });
+        uploadedUrls.push(uploaded.publicUrl);
+      }
+      setGalleryUrls((prev) => [...prev, ...uploadedUrls].slice(0, 8));
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar uma ou mais fotos da galeria."
+      );
+    } finally {
+      setIsUploadingGallery(false);
+      event.target.value = "";
+    }
+  }
+
+  function handleRemoveGalleryImage(urlToRemove: string) {
+    setGalleryUrls((prev) => prev.filter((url) => url !== urlToRemove));
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
@@ -246,7 +297,7 @@ export function VenueForm({
           state: state as (typeof BRAZILIAN_STATES)[number],
           zipCode: zipCode.trim() || null,
           coverImageUrl,
-          galleryUrls: [],
+          galleryUrls,
           amenities,
           hourlyRateCents: parsedHourly,
           phone: phone.trim() || null,
@@ -280,6 +331,7 @@ export function VenueForm({
         state: state as (typeof BRAZILIAN_STATES)[number],
         zipCode: zipCode.trim() || null,
         coverImageUrl,
+        galleryUrls,
         amenities,
         hourlyRateCents: parsedHourly,
         phone: phone.trim() || null,
@@ -398,34 +450,16 @@ export function VenueForm({
               />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="venueCity">Cidade *</Label>
-              <Input
-                id="venueCity"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                required
-                minLength={2}
-                maxLength={80}
+            <div className="sm:col-span-4">
+              <LocationSelect
+                stateValue={state}
+                cityValue={city}
+                onStateChange={setState}
+                onCityChange={setCity}
+                stateLabel="Estado (UF) *"
+                cityLabel="Município (IBGE) *"
                 disabled={isSubmitting}
               />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-1">
-              <Label htmlFor="venueState">UF *</Label>
-              <select
-                id="venueState"
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                disabled={isSubmitting}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-sm"
-              >
-                {BRAZILIAN_STATES.map((uf) => (
-                  <option key={uf} value={uf}>
-                    {uf}
-                  </option>
-                ))}
-              </select>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
@@ -534,6 +568,81 @@ export function VenueForm({
                   alt="Prévia da capa da arena"
                   className="h-full w-full object-cover"
                 />
+              </div>
+            )}
+          </div>
+
+          {/* Galeria de Fotos */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label>Galeria de Fotos da Arena (Opcional • até 8)</Label>
+                <p className="text-xs text-muted-foreground">
+                  Mostre as quadras, vestiários, estacionamento e área de
+                  convivência.
+                </p>
+              </div>
+              <span className="text-xs font-medium text-muted-foreground">
+                {galleryUrls.length}/8 fotos
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Label
+                htmlFor="venueGalleryUpload"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3.5 py-2 text-xs font-semibold hover:bg-accent"
+              >
+                {isUploadingGallery ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Enviando fotos...</span>
+                  </>
+                ) : (
+                  <>
+                    <Images className="h-4 w-4" />
+                    <span>Adicionar Fotos à Galeria</span>
+                  </>
+                )}
+              </Label>
+              <input
+                id="venueGalleryUpload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={handleUploadGallery}
+                disabled={
+                  isUploadingGallery ||
+                  isSubmitting ||
+                  galleryUrls.length >= 8
+                }
+                className="sr-only"
+              />
+            </div>
+
+            {galleryUrls.length > 0 && (
+              <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-4">
+                {galleryUrls.map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    className="group relative h-28 overflow-hidden rounded-lg border bg-muted"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`Foto ${idx + 1} da galeria`}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveGalleryImage(url)}
+                      disabled={isSubmitting}
+                      title="Remover foto da galeria"
+                      className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white transition hover:bg-destructive"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -675,7 +784,7 @@ export function VenueForm({
         <CardFooter className="justify-end gap-2 border-t pt-4">
           <Button
             type="submit"
-            disabled={isSubmitting || isUploadingCover}
+            disabled={isSubmitting || isUploadingCover || isUploadingGallery}
             className="font-semibold"
           >
             {isSubmitting ? (

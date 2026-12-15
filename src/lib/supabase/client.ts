@@ -1,15 +1,21 @@
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type StorageBucket = "avatars" | "team-logos" | "venue-photos";
+export type StorageBucket =
+  | "avatars"
+  | "team-logos"
+  | "venue-photos"
+  | "feed-posts"
+  | "championship-banners";
 
 const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
+  "image/jpg",
   "image/png",
   "image/webp",
 ] as const;
 
-const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2MB
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
 let browserClient: SupabaseClient | undefined;
 
@@ -49,41 +55,33 @@ export async function uploadPublicImage(params: {
   }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    throw new Error("A imagem excede o limite máximo de 2MB.");
+    throw new Error("A imagem excede o limite máximo de 5MB.");
   }
 
-  const extensionMap: Record<string, string> = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("bucket", bucket);
+  formData.append("folder", folder);
+
+  const response = await fetch("/api/upload", {
+    method: "POST",
+    body: formData,
+  });
+
+  const payload = (await response.json()) as {
+    publicUrl?: string;
+    path?: string;
+    error?: string;
   };
 
-  const extension = extensionMap[file.type] ?? "webp";
-  const sanitizedFolder = folder.replace(/[^a-zA-Z0-9-_]/g, "");
-  const uniqueId =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-
-  const filePath = `${sanitizedFolder}/${uniqueId}.${extension}`;
-  const supabase = createSupabaseBrowserClient();
-
-  const { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(filePath, file, {
-      cacheControl: "3600",
-      contentType: file.type,
-      upsert: false,
-    });
-
-  if (uploadError) {
-    throw new Error(`Falha ao enviar imagem: ${uploadError.message}`);
+  if (!response.ok || !payload.publicUrl || !payload.path) {
+    throw new Error(
+      payload.error ?? "Não foi possível concluir o envio da imagem."
+    );
   }
 
-  const { data } = supabase.storage.from(bucket).getPublicUrl(filePath);
-
   return {
-    publicUrl: data.publicUrl,
-    path: filePath,
+    publicUrl: payload.publicUrl,
+    path: payload.path,
   };
 }

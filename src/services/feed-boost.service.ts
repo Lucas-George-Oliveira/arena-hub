@@ -1,6 +1,7 @@
 import {
   BoostStatus,
   BoostTargetType,
+  ChampionshipScope,
   ChampionshipStatus,
   FeedPostType,
   Prisma,
@@ -9,6 +10,11 @@ import {
   UserRole,
 } from "@/generated/prisma/client";
 import { AuthError, hasRole } from "@/lib/auth/rbac";
+import {
+  formatCityState,
+  getRegionByState,
+  resolveOfficialCityName,
+} from "@/lib/geo/brazil-locations";
 import {
   getPaymentProvider,
   type PaymentMethod,
@@ -184,26 +190,39 @@ export async function createVenue(params: {
  * no topo dos resultados de busca.
  */
 export async function searchLocalVenues(params: {
-  city: string;
-  state: string;
+  city?: string;
+  state?: string;
+  q?: string;
   sportId?: string;
   onlyVerified?: boolean;
   limit?: number;
 }) {
   const now = new Date();
-  const normalizedCity = params.city.trim();
-  const normalizedState = params.state.trim().toUpperCase();
+  const normalizedCity = params.city?.trim() ?? "";
+  const normalizedState = params.state?.trim().toUpperCase() ?? "";
+  const queryText = params.q?.trim() ?? "";
 
   const venues = await prisma.venue.findMany({
     where: {
-      city: { equals: normalizedCity, mode: "insensitive" },
-      state: normalizedState,
+      ...(normalizedCity
+        ? { city: { equals: normalizedCity, mode: "insensitive" } }
+        : {}),
+      ...(normalizedState ? { state: normalizedState } : {}),
       ...(params.onlyVerified ? { isVerified: true } : {}),
       ...(params.sportId
         ? {
             sports: {
               some: { sportId: params.sportId },
             },
+          }
+        : {}),
+      ...(queryText
+        ? {
+            OR: [
+              { name: { contains: queryText, mode: "insensitive" } },
+              { neighborhood: { contains: queryText, mode: "insensitive" } },
+              { address: { contains: queryText, mode: "insensitive" } },
+            ],
           }
         : {}),
     },
@@ -278,9 +297,67 @@ export async function getUnifiedLocalFeed(params: {
   const normalizedState = params.state.trim().toUpperCase();
   const limit = params.limit ?? 20;
 
-  const baseWhere: Prisma.FeedPostWhereInput = {
+  const resolvedLocation = await resolveOfficialCityName(
+    normalizedCity,
+    normalizedState
+  );
+  const cityStateCandidates = Array.from(
+    new Set([
+      formatCityState(normalizedCity, normalizedState),
+      formatCityState(resolvedLocation.city, normalizedState),
+    ])
+  );
+  const viewerRegion = getRegionByState(normalizedState);
+
+  const localMatchWhere: Prisma.FeedPostWhereInput = {
     city: { equals: normalizedCity, mode: "insensitive" },
     state: normalizedState,
+  };
+
+  // Exibe no feed da cidade os campeonatos cuja abrangência geográfica contempla
+  // o município (intermunicipal), o estado (estadual), a macrorregião (regional) ou todo o país (nacional).
+  const expandedChampionshipScopeWhere: Prisma.FeedPostWhereInput = {
+    type: {
+      in: [FeedPostType.CHAMPIONSHIP_OPEN, FeedPostType.MATCH_RESULT],
+    },
+    championship: {
+      is: {
+        OR: [
+          {
+            scope: ChampionshipScope.INTERMUNICIPAL,
+            targetCities: { hasSome: cityStateCandidates },
+          },
+          {
+            scope: ChampionshipScope.STATE,
+            OR: [
+              { targetStates: { has: normalizedState } },
+              {
+                AND: [
+                  { targetStates: { isEmpty: true } },
+                  { state: normalizedState },
+                ],
+              },
+            ],
+          },
+          {
+            scope: ChampionshipScope.REGIONAL,
+            OR: [
+              { targetStates: { has: normalizedState } },
+              ...(viewerRegion
+                ? [{ targetRegions: { has: viewerRegion } }]
+                : []),
+            ],
+          },
+          {
+            scope: ChampionshipScope.NATIONAL,
+          },
+        ],
+      },
+    },
+  };
+
+  const baseWhere: Prisma.FeedPostWhereInput = {
+    OR: [localMatchWhere, expandedChampionshipScopeWhere],
     ...(params.sportId ? { sportId: params.sportId } : {}),
     ...(params.type ? { type: params.type } : {}),
   };
@@ -304,6 +381,12 @@ export async function getUnifiedLocalFeed(params: {
         status: true,
         startDate: true,
         registrationFeeCents: true,
+        scope: true,
+        city: true,
+        state: true,
+        targetCities: true,
+        targetStates: true,
+        targetRegions: true,
       },
     },
     match: {

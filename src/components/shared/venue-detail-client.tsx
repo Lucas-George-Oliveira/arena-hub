@@ -70,6 +70,7 @@ export interface VenueDetailData {
   state: string;
   zipCode: string | null;
   coverImageUrl: string | null;
+  galleryUrls: string[];
   hourlyRateCents: number | null;
   phone: string | null;
   whatsapp: string | null;
@@ -301,6 +302,7 @@ export function VenueDetailClient({
             state: venue.state,
             zipCode: venue.zipCode,
             coverImageUrl: venue.coverImageUrl,
+            galleryUrls: venue.galleryUrls,
             hourlyRateCents: venue.hourlyRateCents,
             phone: venue.phone,
             whatsapp: venue.whatsapp,
@@ -422,6 +424,34 @@ export function VenueDetailClient({
               </div>
             </CardHeader>
           </Card>
+
+          {/* Galeria de Fotos */}
+          {venue.galleryUrls.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">
+                  Galeria da Arena ({venue.galleryUrls.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                  {venue.galleryUrls.map((url, idx) => (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="h-32 overflow-hidden rounded-lg border bg-muted"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`${venue.name} - foto ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Modalidades / Quadras e Comodidades */}
           <div className="grid gap-6 md:grid-cols-2">

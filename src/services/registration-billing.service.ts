@@ -14,6 +14,7 @@ import {
   type PaymentMethod,
 } from "@/lib/payments/payment-provider";
 import { prisma } from "@/lib/prisma";
+import { assertTeamChampionshipGeographicEligibility } from "@/services/championship.service";
 import { activateBoostCampaign } from "@/services/feed-boost.service";
 import { assertTeamManager } from "@/services/matchmaking.service";
 
@@ -156,6 +157,8 @@ export async function registerTeamInChampionship(params: {
       `Esta equipe pertence a outra modalidade. O campeonato exige equipes de ${championship.sport.name}.`
     );
   }
+
+  assertTeamChampionshipGeographicEligibility(team, championship);
 
   if (activeMembersCount < 1) {
     throw new Error(

@@ -6,13 +6,13 @@ import {
   AlertCircle,
   Check,
   Loader2,
-  MapPin,
   ShieldCheck,
   Trophy,
   Upload,
   UserCheck,
 } from "lucide-react";
 import { completeOnboardingAction } from "@/actions/profile.actions";
+import { LocationSelect } from "@/components/shared/location-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -291,22 +291,38 @@ export function OnboardingForm({
               </div>
 
               <div className="space-y-1.5">
-                <Label
-                  htmlFor="avatarUpload"
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium shadow-xs hover:bg-accent"
-                >
-                  {isUploadingAvatar ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Enviando imagem...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Enviar foto de perfil (JPG, PNG ou WEBP)</span>
-                    </>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label
+                    htmlFor="avatarUpload"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium shadow-xs hover:bg-accent"
+                  >
+                    {isUploadingAvatar ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Enviando imagem...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>
+                          {avatarUrl
+                            ? "Trocar foto de perfil"
+                            : "Enviar foto de perfil (JPG, PNG ou WEBP)"}
+                        </span>
+                      </>
+                    )}
+                  </Label>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl(null)}
+                      disabled={isUploadingAvatar || isSubmitting}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remover foto
+                    </button>
                   )}
-                </Label>
+                </div>
                 <input
                   id="avatarUpload"
                   type="file"
@@ -316,7 +332,7 @@ export function OnboardingForm({
                   className="sr-only"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Opcional. Tamanho máximo de 2MB.
+                  Opcional. JPG, PNG ou WEBP com tamanho máximo de 5MB.
                 </p>
               </div>
             </div>
@@ -363,46 +379,28 @@ export function OnboardingForm({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="city">Cidade Principal *</Label>
-                <div className="relative">
-                  <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="city"
-                    placeholder="Ex.: Goiânia"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                    disabled={isSubmitting}
-                    className="pl-9"
-                  />
-                </div>
-                {fieldErrors.city && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.city[0]}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="state">Estado (UF) *</Label>
-                <select
-                  id="state"
-                  value={state}
-                  onChange={(e) =>
-                    setState(e.target.value as (typeof BRAZILIAN_STATES)[number])
-                  }
-                  disabled={isSubmitting}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  {BRAZILIAN_STATES.map((uf) => (
-                    <option key={uf} value={uf}>
-                      {uf}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="space-y-2">
+              <LocationSelect
+                stateValue={state}
+                cityValue={city}
+                onStateChange={(uf) =>
+                  setState((uf || "GO") as (typeof BRAZILIAN_STATES)[number])
+                }
+                onCityChange={setCity}
+                stateLabel="Estado (UF) *"
+                cityLabel="Município Principal (IBGE) *"
+                disabled={isSubmitting}
+              />
+              {fieldErrors.city && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.city[0]}
+                </p>
+              )}
+              {fieldErrors.state && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.state[0]}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

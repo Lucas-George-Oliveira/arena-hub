@@ -25,8 +25,20 @@ export const TIEBREAKER_CRITERIA = [
 
 export type TiebreakerCriterion = (typeof TIEBREAKER_CRITERIA)[number];
 
+export const CHAMPIONSHIP_SCOPES = [
+  "MUNICIPAL",
+  "INTERMUNICIPAL",
+  "STATE",
+  "REGIONAL",
+  "NATIONAL",
+] as const;
+
 export const createChampionshipSchema = z
   .object({
+    scope: z.enum(CHAMPIONSHIP_SCOPES).default("MUNICIPAL"),
+    targetCities: z.array(z.string().trim().min(2)).default([]),
+    targetStates: z.array(z.string().trim().length(2)).default([]),
+    targetRegions: z.array(z.string().trim().min(2)).default([]),
     name: z
       .string()
       .trim()

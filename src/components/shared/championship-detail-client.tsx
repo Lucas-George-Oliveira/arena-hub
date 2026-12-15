@@ -15,6 +15,7 @@ import {
   CreditCard,
   FileText,
   Flame,
+  Globe2,
   Loader2,
   MapPin,
   Play,
@@ -51,6 +52,12 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  BRAZIL_REGIONS,
+  BRAZIL_STATES,
+  checkTeamChampionshipGeographicEligibility,
+  type ChampionshipGeoScope,
+} from "@/lib/geo/brazil-locations";
 import { cn } from "@/lib/utils";
 
 export interface ChampionshipRegistrationItem {
@@ -144,6 +151,10 @@ export interface ChampionshipDetailData {
   bannerUrl: string | null;
   city: string;
   state: string;
+  scope: ChampionshipGeoScope;
+  targetCities: string[];
+  targetStates: string[];
+  targetRegions: string[];
   format: string;
   status: string;
   minTeams: number;
@@ -207,6 +218,55 @@ const STATUS_LABELS: Record<string, string> = {
   FINISHED: "Encerrado",
   CANCELLED: "Cancelado",
 };
+
+const SCOPE_LABELS: Record<ChampionshipGeoScope, string> = {
+  MUNICIPAL: "Municipal",
+  INTERMUNICIPAL: "Intermunicipal",
+  STATE: "Estadual",
+  REGIONAL: "Regional",
+  NATIONAL: "Nacional",
+};
+
+function describeChampionshipCoverage(championship: {
+  city: string;
+  state: string;
+  scope: ChampionshipGeoScope;
+  targetCities: string[];
+  targetStates: string[];
+  targetRegions: string[];
+}): string {
+  switch (championship.scope) {
+    case "INTERMUNICIPAL":
+      return championship.targetCities.length > 0
+        ? `Municípios participantes: ${championship.targetCities.join(", ")}`
+        : `Sede em ${championship.city}/${championship.state}`;
+    case "STATE": {
+      const statesList =
+        championship.targetStates.length > 0
+          ? championship.targetStates
+          : [championship.state];
+      const formatted = statesList.map((uf) => {
+        const info = BRAZIL_STATES.find((s) => s.uf === uf.toUpperCase());
+        return info ? `${info.name} (${info.uf})` : uf;
+      });
+      return `Todo o estado: ${formatted.join(", ")}`;
+    }
+    case "REGIONAL": {
+      const regionNames = championship.targetRegions.map(
+        (code) =>
+          BRAZIL_REGIONS.find((r) => r.code === code.toUpperCase())?.name ?? code
+      );
+      return regionNames.length > 0
+        ? `Macrorregiões: ${regionNames.join(", ")} (${championship.targetStates.join(", ")})`
+        : `Estados abrangidos: ${championship.targetStates.join(", ")}`;
+    }
+    case "NATIONAL":
+      return "Aberto a equipes de todos os estados e municípios do Brasil.";
+    case "MUNICIPAL":
+    default:
+      return `Exclusivo para equipes de ${championship.city}/${championship.state}.`;
+  }
+}
 
 const REGISTRATION_STATUS_META: Record<
   string,
@@ -356,6 +416,13 @@ export function ChampionshipDetailClient({
   const isRegistrationOpen =
     championship.status === "OPEN_REGISTRATION" &&
     approvedRegistrations.length < championship.maxTeams;
+
+  const selectedCaptainTeam = eligibleCaptainTeams.find(
+    (t) => t.id === selectedTeamId
+  );
+  const selectedTeamGeoEligibility = selectedCaptainTeam
+    ? checkTeamChampionshipGeographicEligibility(selectedCaptainTeam, championship)
+    : null;
 
   const hasGroupMatchesPending = championship.matches.some(
     (m) =>
@@ -876,6 +943,10 @@ export function ChampionshipDetailClient({
               <Badge variant="secondary">
                 {FORMAT_LABELS[championship.format] ?? championship.format}
               </Badge>
+              <Badge variant="outline" className="gap-1">
+                <Globe2 className="h-3 w-3 text-primary" />
+                <span>{SCOPE_LABELS[championship.scope] ?? championship.scope}</span>
+              </Badge>
               <Badge
                 variant={
                   championship.status === "OPEN_REGISTRATION"
@@ -957,6 +1028,18 @@ export function ChampionshipDetailClient({
                     : ""}
                 </p>
               </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border bg-muted/15 p-3.5 text-xs">
+            <Globe2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-foreground">
+                Abrangência {SCOPE_LABELS[championship.scope] ?? championship.scope}
+              </p>
+              <p className="text-muted-foreground">
+                {describeChampionshipCoverage(championship)}
+              </p>
             </div>
           </div>
 
@@ -1104,12 +1187,29 @@ export function ChampionshipDetailClient({
                   {feeBreakdown.feePercent}%).
                 </div>
               )}
+
+              {selectedTeamGeoEligibility && !selectedTeamGeoEligibility.eligible && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive sm:col-span-3"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{selectedTeamGeoEligibility.reason}</span>
+                </div>
+              )}
             </CardContent>
 
             <CardFooter className="justify-end border-t pt-4">
               <Button
                 type="submit"
-                disabled={isRegistering || !selectedTeamId}
+                disabled={
+                  isRegistering ||
+                  !selectedTeamId ||
+                  Boolean(
+                    selectedTeamGeoEligibility &&
+                      !selectedTeamGeoEligibility.eligible
+                  )
+                }
                 className="gap-1.5 font-semibold"
               >
                 {isRegistering ? (

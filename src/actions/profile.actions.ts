@@ -8,6 +8,7 @@ import {
   getSessionAuthUser,
   requireUser,
 } from "@/lib/auth/rbac";
+import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
@@ -141,6 +142,11 @@ export async function completeOnboardingAction(
       validSportIds.has(sp.sportId)
     );
 
+    const resolvedLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+
     const createdUser = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
@@ -148,8 +154,8 @@ export async function completeOnboardingAction(
           email: authUser.email!,
           fullName: input.fullName,
           username: input.username,
-          city: input.city,
-          state: input.state,
+          city: resolvedLocation.city,
+          state: resolvedLocation.state,
           bio: input.bio ?? null,
           avatarUrl: input.avatarUrl ?? null,
           role: input.primaryRole as UserRole,
@@ -221,14 +227,19 @@ export async function updateProfileAction(
       }
     }
 
+    const resolvedLocation = await resolveOfficialCityName(
+      input.city,
+      input.state
+    );
+
     const updatedUser = await prisma.user.update({
       where: { id: currentUser.id },
       data: {
         fullName: input.fullName,
         username: input.username,
         bio: input.bio ?? null,
-        city: input.city,
-        state: input.state,
+        city: resolvedLocation.city,
+        state: resolvedLocation.state,
         avatarUrl:
           input.avatarUrl !== undefined
             ? input.avatarUrl

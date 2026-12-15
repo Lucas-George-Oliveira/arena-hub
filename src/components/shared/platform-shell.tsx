@@ -12,6 +12,7 @@ import {
   Newspaper,
   Plus,
   ShieldAlert,
+  Swords,
   Trophy,
   User,
   Users,
@@ -95,9 +96,15 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
     },
     {
       href: "/teams",
-      label: "Times & Amistosos",
+      label: "Times & Elencos",
       shortLabel: "Times",
       icon: Users,
+    },
+    {
+      href: "/matches",
+      label: "Partidas & Amistosos",
+      shortLabel: "Amistosos",
+      icon: Swords,
     },
     {
       href: "/championships",
@@ -139,9 +146,9 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
   const mobilePrimaryTabs: NavItem[] = [
     navItems[0], // Feed
     navItems[2], // Times
-    navItems[3], // Torneios
-    navItems[4], // Arenas
-    navItems[6], // Perfil
+    navItems[4], // Torneios
+    navItems[5], // Arenas
+    navItems[7], // Perfil
   ];
 
   function isRouteActive(href: string): boolean {
