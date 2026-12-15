@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { searchLocalVenuesAction } from "@/actions/venue.actions";
+import { EmptyStateCard } from "@/components/shared/empty-state-card";
 import { LocationSelect } from "@/components/shared/location-select";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export interface VenueExplorerItem {
 
 interface VenuesExplorerClientProps {
   currentUserId: string;
+  canCreateVenue?: boolean;
   initialVenues: VenueExplorerItem[];
   sports: Array<{ id: string; name: string }>;
   initialState: string;
@@ -71,6 +73,7 @@ function formatCurrencyBRL(cents: number | null): string {
 
 export function VenuesExplorerClient({
   currentUserId,
+  canCreateVenue = false,
   initialVenues,
   sports,
   initialState,
@@ -161,8 +164,8 @@ export function VenuesExplorerClient({
   return (
     <div className="space-y-6">
       <Card>
-        <CardContent className="pt-5">
-          <form onSubmit={handleSubmit} className="space-y-3">
+        <CardContent className="p-5 sm:p-6">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <LocationSelect
               stateValue={state}
               cityValue={city}
@@ -177,15 +180,15 @@ export function VenuesExplorerClient({
               disabled={isSearching}
             />
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-              <div className="relative lg:col-span-2">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={queryText}
                   onChange={(e) => setQueryText(e.target.value)}
                   placeholder="Nome da arena ou bairro..."
                   disabled={isSearching}
-                  className="h-9 pl-9 text-sm"
+                  className="min-h-[44px] pl-9 text-sm sm:min-h-[38px]"
                 />
               </div>
 
@@ -194,7 +197,7 @@ export function VenuesExplorerClient({
                 onChange={(e) => setSportId(e.target.value)}
                 aria-label="Modalidade"
                 disabled={isSearching}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm lg:col-span-2"
+                className="flex min-h-[44px] w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 sm:min-h-[38px]"
               >
                 <option value="">Todas modalidades</option>
                 {sports.map((sport) => (
@@ -204,41 +207,38 @@ export function VenuesExplorerClient({
                 ))}
               </select>
 
-              <div className="flex items-center gap-2 lg:col-span-2">
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={onlyVerified}
-                    onChange={(e) => setOnlyVerified(e.target.checked)}
-                    disabled={isSearching}
-                  />
-                  <span>Verificadas</span>
-                </label>
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-border bg-input/60 px-3 text-xs font-medium text-foreground sm:min-h-[38px]">
+                <input
+                  type="checkbox"
+                  checked={onlyVerified}
+                  onChange={(e) => setOnlyVerified(e.target.checked)}
+                  disabled={isSearching}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>Somente verificadas</span>
+              </label>
 
-                <div className="ml-auto flex items-center gap-2">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={isSearching}
-                    className="h-9 px-4"
-                  >
-                    {isSearching ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      "Buscar"
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={isSearching}
-                    onClick={handleClear}
-                    className="h-9"
-                  >
-                    Limpar
-                  </Button>
-                </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button
+                  type="submit"
+                  disabled={isSearching}
+                  className="min-h-[44px] w-full flex-1 font-semibold sm:min-h-[38px] sm:w-auto"
+                >
+                  {isSearching ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    "Buscar Arenas"
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isSearching}
+                  onClick={handleClear}
+                  className="min-h-[44px] w-full sm:min-h-[38px] sm:w-auto"
+                >
+                  Limpar
+                </Button>
               </div>
             </div>
           </form>
@@ -256,18 +256,17 @@ export function VenuesExplorerClient({
       )}
 
       {venues.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <Building2 className="mb-3 h-10 w-10 text-muted-foreground/60" />
-            <p className="text-base font-semibold">
-              Nenhuma arena encontrada com esses filtros
-            </p>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              Experimente buscar por outra cidade ou limpar o filtro de
-              modalidade.
-            </p>
-          </CardContent>
-        </Card>
+        <EmptyStateCard
+          icon={<Building2 className="h-6 w-6" />}
+          title="Nenhuma arena encontrada com esses filtros"
+          description="Tente selecionar outro município ou cadastre um complexo esportivo para receber jogos e campeonatos."
+          actionLabel={
+            canCreateVenue
+              ? "+ Cadastrar Arena"
+              : "Solicitar Credenciamento de Arena"
+          }
+          actionHref={canCreateVenue ? "/venues/new" : `/profile/${currentUserId}`}
+        />
       ) : (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {venues.map((venue) => (

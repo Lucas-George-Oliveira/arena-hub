@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -23,6 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { EntrosaLogo } from "@/components/shared/entrosa-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -62,6 +63,11 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
+interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
 const ROLE_LABELS: Record<PlatformUserRole, string> = {
   PLAYER: "Atleta",
   ORGANIZER: "Organizador",
@@ -73,6 +79,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileQuickOpen, setMobileQuickOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const effectiveRoles = new Set<PlatformUserRole>([
@@ -86,102 +93,138 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
   const canCreateVenue =
     isAdmin || effectiveRoles.has(PLATFORM_USER_ROLES.VENUE_OWNER);
 
-  const navItems: NavItem[] = [
+  const navGroups: NavGroup[] = [
     {
-      href: "/feed",
-      label: "Feed Local",
-      shortLabel: "Feed",
-      icon: Newspaper,
+      title: "DESCOBRIR",
+      items: [
+        {
+          href: "/feed",
+          label: "Feed Local",
+          shortLabel: "Feed",
+          icon: Newspaper,
+        },
+        {
+          href: "/explore",
+          label: "Explorar Região",
+          shortLabel: "Explorar",
+          icon: Compass,
+        },
+        {
+          href: "/venues",
+          label: "Arenas & Quadras",
+          shortLabel: "Arenas",
+          icon: MapPin,
+        },
+        {
+          href: "/users",
+          label: "Buscar Usuários",
+          shortLabel: "Pessoas",
+          icon: Search,
+        },
+      ],
     },
     {
-      href: "/explore",
-      label: "Explorar Região",
-      shortLabel: "Explorar",
-      icon: Compass,
+      title: "COMPETIR",
+      items: [
+        {
+          href: "/teams",
+          label: "Times & Elencos",
+          shortLabel: "Times",
+          icon: Users,
+        },
+        {
+          href: "/matches",
+          label: "Partidas & Amistosos",
+          shortLabel: "Amistosos",
+          icon: Swords,
+        },
+        {
+          href: "/championships",
+          label: "Campeonatos",
+          shortLabel: "Torneios",
+          icon: Trophy,
+        },
+        {
+          href: "/rankings",
+          label: "Rankings & Destaques",
+          shortLabel: "Rankings",
+          icon: Award,
+        },
+      ],
     },
     {
-      href: "/teams",
-      label: "Times & Elencos",
-      shortLabel: "Times",
-      icon: Users,
+      title: "SOCIAL",
+      items: [
+        {
+          href: "/friends",
+          label: "Amigos",
+          shortLabel: "Amigos",
+          icon: UserCheck,
+        },
+        {
+          href: "/messages",
+          label: "Mensagens Diretas",
+          shortLabel: "Chat",
+          icon: MessageSquare,
+        },
+      ],
     },
     {
-      href: "/matches",
-      label: "Partidas & Amistosos",
-      shortLabel: "Amistosos",
-      icon: Swords,
+      title: "CONTA",
+      items: [
+        {
+          href: "/profile",
+          label: "Meu Perfil",
+          shortLabel: "Perfil",
+          icon: User,
+        },
+        {
+          href: "/support",
+          label: "Central de Suporte",
+          shortLabel: "Suporte",
+          icon: LifeBuoy,
+        },
+        {
+          href: "/settings",
+          label: "Configurações",
+          shortLabel: "Ajustes",
+          icon: Settings,
+        },
+        ...(isAdmin
+          ? [
+              {
+                href: "/admin",
+                label: "Painel Super Admin",
+                shortLabel: "Admin",
+                icon: ShieldAlert,
+                adminOnly: true,
+              },
+            ]
+          : []),
+      ],
     },
-    {
-      href: "/championships",
-      label: "Campeonatos",
-      shortLabel: "Torneios",
-      icon: Trophy,
-    },
-    {
-      href: "/venues",
-      label: "Arenas & Quadras",
-      shortLabel: "Arenas",
-      icon: MapPin,
-    },
-    {
-      href: "/rankings",
-      label: "Rankings & Destaques",
-      shortLabel: "Rankings",
-      icon: Award,
-    },
-    {
-      href: "/users",
-      label: "Buscar Usuários",
-      shortLabel: "Pessoas",
-      icon: Search,
-    },
-    {
-      href: "/friends",
-      label: "Amigos",
-      shortLabel: "Amigos",
-      icon: UserCheck,
-    },
-    {
-      href: "/messages",
-      label: "Mensagens Diretas",
-      shortLabel: "Chat",
-      icon: MessageSquare,
-    },
-    {
-      href: "/profile",
-      label: "Meu Perfil",
-      shortLabel: "Perfil",
-      icon: User,
-    },
-    {
-      href: "/support",
-      label: "Central de Suporte",
-      shortLabel: "Suporte",
-      icon: LifeBuoy,
-    },
-    {
-      href: "/settings",
-      label: "Configurações",
-      shortLabel: "Ajustes",
-      icon: Settings,
-    },
-    ...(isAdmin
-      ? [
-          {
-            href: "/admin",
-            label: "Painel Super Admin",
-            shortLabel: "Admin",
-            icon: ShieldAlert,
-            adminOnly: true,
-          },
-        ]
-      : []),
   ];
 
-  const primaryHrefs = ["/feed", "/teams", "/championships", "/messages", "/profile"];
+  const allNavItems = navGroups.flatMap((group) => group.items);
+  const primaryHrefs = [
+    "/feed",
+    "/explore",
+    "/teams",
+    "/championships",
+    "/profile",
+  ];
   const mobilePrimaryTabs: NavItem[] = primaryHrefs
-    .map((href) => navItems.find((item) => item.href === href))
+    .map((href) => allNavItems.find((item) => item.href === href))
     .filter((item): item is NavItem => Boolean(item));
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
 
   function isRouteActive(href: string): boolean {
     if (href === "/feed") {
@@ -209,27 +252,84 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 
+  function renderNavGroups(onNavigate?: () => void, isMobile = false) {
+    return (
+      <div className="space-y-5">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-1.5">
+            <p className="px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {group.title}
+            </p>
+            <nav className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors",
+                      isMobile ? "min-h-[44px] py-2.5" : "py-2.5",
+                      active
+                        ? "border border-border bg-secondary font-semibold text-foreground shadow-xs"
+                        : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                      item.adminOnly && !active && "text-amber-400"
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        active ? "text-primary" : ""
+                      )}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-dvh bg-muted/25 text-foreground">
+    <div className="min-h-dvh bg-background text-foreground">
       {/* Barra Superior Fixa */}
-      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/feed"
-              className="flex items-center gap-2.5 font-bold tracking-tight"
+      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+          {/* Esquerda: Hambúrguer (Mobile/Tablet) + Logo Entrosa + Badge Cidade (Desktop) */}
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              onClick={() => {
+                setMobileQuickOpen(false);
+                setMobileMenuOpen((prev) => !prev);
+              }}
+              className="min-h-[44px] min-w-[44px] lg:hidden"
+              aria-label="Abrir menu de navegação"
+              aria-expanded={mobileMenuOpen}
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-                <Trophy className="h-5 w-5" />
-              </div>
-              <span className="text-lg">Arena Hub</span>
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Menu className="h-5 w-5" />
+              )}
+            </Button>
+
+            <Link href="/feed" className="shrink-0">
+              <EntrosaLogo size="md" />
             </Link>
 
             <Badge
               variant="secondary"
-              className="hidden items-center gap-1 text-xs font-medium sm:inline-flex"
+              className="hidden items-center gap-1.5 border border-border px-2.5 py-1 text-xs font-medium md:inline-flex"
             >
-              <MapPin className="h-3 w-3 text-primary" />
+              <MapPin className="h-3.5 w-3.5 text-primary" />
               <span>
                 {user.city}/{user.state}
               </span>
@@ -243,7 +343,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                 href="/championships/new"
                 className={cn(
                   buttonVariants({ size: "sm", variant: "default" }),
-                  "gap-1.5 font-semibold"
+                  "h-9 gap-1.5 px-3.5 font-semibold"
                 )}
               >
                 <Plus className="h-4 w-4" />
@@ -255,8 +355,8 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               <Link
                 href="/venues/new"
                 className={cn(
-                  buttonVariants({ size: "sm", variant: "outline" }),
-                  "gap-1.5 font-semibold"
+                  buttonVariants({ size: "sm", variant: "secondary" }),
+                  "h-9 gap-1.5 px-3.5 font-semibold"
                 )}
               >
                 <Plus className="h-4 w-4" />
@@ -265,13 +365,55 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
             )}
           </div>
 
-          {/* Perfil & Controles */}
-          <div className="flex items-center gap-2">
+          {/* Direita: Menu Rápido (+) no Mobile + Avatar + Sair Desktop */}
+          <div className="flex shrink-0 items-center gap-2">
+            {(canCreateChampionship || canCreateVenue) && (
+              <div className="relative md:hidden">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="default"
+                  onClick={() => setMobileQuickOpen((prev) => !prev)}
+                  className="min-h-[44px] min-w-[44px]"
+                  aria-label="Ações rápidas"
+                  aria-expanded={mobileQuickOpen}
+                >
+                  <Plus className="h-5 w-5" />
+                </Button>
+
+                {mobileQuickOpen && (
+                  <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-2 shadow-xl">
+                    {canCreateChampionship && (
+                      <Link
+                        href="/championships/new"
+                        onClick={() => setMobileQuickOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground hover:bg-secondary"
+                      >
+                        <Trophy className="h-4 w-4 text-primary" />
+                        <span>Novo Campeonato</span>
+                      </Link>
+                    )}
+                    {canCreateVenue && (
+                      <Link
+                        href="/venues/new"
+                        onClick={() => setMobileQuickOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground hover:bg-secondary"
+                      >
+                        <MapPin className="h-4 w-4 text-primary" />
+                        <span>Cadastrar Arena</span>
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <Link
               href="/profile"
-              className="flex items-center gap-2.5 rounded-full border bg-background py-1 pl-1 pr-3 text-left transition-colors hover:bg-muted/60"
+              className="flex items-center gap-2.5 rounded-full border border-border bg-secondary/70 p-1 transition-colors hover:bg-secondary md:py-1 md:pl-1 md:pr-3"
+              title={`${user.fullName} (@${user.username})`}
             >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-xs font-bold text-primary">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/20 text-xs font-bold text-primary">
                 {user.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -280,11 +422,11 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <span>{userInitials || "AT"}</span>
+                  <span>{userInitials || "EN"}</span>
                 )}
               </div>
-              <div className="hidden leading-tight sm:block">
-                <p className="max-w-[130px] truncate text-xs font-semibold">
+              <div className="hidden leading-tight md:block">
+                <p className="max-w-[130px] truncate text-xs font-semibold text-foreground">
                   {user.fullName}
                 </p>
                 <p className="text-[11px] text-muted-foreground">
@@ -300,155 +442,132 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               onClick={handleSignOut}
               disabled={isLoggingOut}
               title="Sair da conta"
-              className="hidden lg:inline-flex"
+              className="hidden text-muted-foreground hover:text-destructive lg:inline-flex"
             >
               <LogOut className="h-4 w-4" />
               <span className="sr-only">Sair</span>
             </Button>
-
-            {/* Botão Menu Mobile */}
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="lg:hidden"
-              aria-label="Abrir menu de navegação"
-            >
-              {mobileMenuOpen ? (
-                <X className="h-5 w-5" />
-              ) : (
-                <Menu className="h-5 w-5" />
-              )}
-            </Button>
           </div>
         </div>
+      </header>
 
-        {/* Drawer Mobile Expansível */}
-        {mobileMenuOpen && (
-          <div className="border-t bg-background px-4 py-4 shadow-lg lg:hidden">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <MapPin className="h-3.5 w-3.5 text-primary" />
-                <span>
-                  Região ativa:{" "}
-                  <strong className="text-foreground">
-                    {user.city}/{user.state}
-                  </strong>
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {Array.from(effectiveRoles).map((r) => (
-                  <Badge key={r} variant="outline" className="text-[10px]">
-                    {ROLE_LABELS[r]}
-                  </Badge>
-                ))}
-              </div>
-            </div>
+      {/* Drawer Mobile 100dvh com Scroll Independente e Safe Area */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
 
-            <nav className="grid gap-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = isRouteActive(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                      active
-                        ? "bg-primary text-primary-foreground"
-                        : "text-foreground hover:bg-muted"
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {(canCreateChampionship || canCreateVenue) && (
-              <div className="mt-3 grid grid-cols-1 gap-2 border-t pt-3 sm:grid-cols-2">
-                {canCreateChampionship && (
-                  <Link
-                    href="/championships/new"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={cn(
-                      buttonVariants({ size: "sm", variant: "default" }),
-                      "w-full gap-1.5"
-                    )}
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Criar Campeonato</span>
-                  </Link>
-                )}
-
-                {canCreateVenue && (
-                  <Link
-                    href="/venues/new"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={cn(
-                      buttonVariants({ size: "sm", variant: "outline" }),
-                      "w-full gap-1.5"
-                    )}
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Cadastrar Arena</span>
-                  </Link>
-                )}
-              </div>
-            )}
-
-            <div className="mt-3 border-t pt-3">
+          <aside
+            aria-label="Menu de navegação móvel"
+            className="relative flex h-[100dvh] w-[86vw] max-w-sm flex-col border-r border-border bg-card shadow-2xl"
+          >
+            {/* Topo fixo do Drawer */}
+            <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3.5">
+              <Link
+                href="/feed"
+                onClick={() => setMobileMenuOpen(false)}
+                className="shrink-0"
+              >
+                <EntrosaLogo size="sm" />
+              </Link>
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleSignOut}
-                disabled={isLoggingOut}
-                className="w-full justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                variant="secondary"
+                size="icon"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[44px] min-w-[44px]"
+                aria-label="Fechar menu"
               >
-                <LogOut className="h-4 w-4" />
-                <span>Sair da conta</span>
+                <X className="h-5 w-5" />
               </Button>
             </div>
-          </div>
-        )}
-      </header>
+
+            {/* Lista Rolável com Safe Padding Inferior */}
+            <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+              {/* Região Ativa & Perfis */}
+              <div className="mb-5 rounded-xl border border-border bg-background/60 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <MapPin className="h-3.5 w-3.5 text-primary" />
+                  <span>
+                    Região ativa:{" "}
+                    <strong className="text-foreground">
+                      {user.city}/{user.state}
+                    </strong>
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {Array.from(effectiveRoles).map((r) => (
+                    <Badge key={r} variant="secondary" className="text-[11px]">
+                      {ROLE_LABELS[r]}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+
+              {(canCreateChampionship || canCreateVenue) && (
+                <div className="mb-5 grid grid-cols-1 gap-2">
+                  {canCreateChampionship && (
+                    <Link
+                      href="/championships/new"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={cn(
+                        buttonVariants({ size: "default", variant: "default" }),
+                        "min-h-[44px] w-full gap-2 font-semibold"
+                      )}
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Criar Campeonato</span>
+                    </Link>
+                  )}
+                  {canCreateVenue && (
+                    <Link
+                      href="/venues/new"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={cn(
+                        buttonVariants({
+                          size: "default",
+                          variant: "secondary",
+                        }),
+                        "min-h-[44px] w-full gap-2 font-semibold"
+                      )}
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Cadastrar Arena</span>
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {renderNavGroups(() => setMobileMenuOpen(false), true)}
+
+              <div className="mt-6 border-t border-border pt-4">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={handleSignOut}
+                  disabled={isLoggingOut}
+                  className="min-h-[44px] w-full justify-start gap-2.5 font-semibold"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Sair da conta</span>
+                </Button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <div className="mx-auto flex max-w-7xl">
         {/* Sidebar Fixa no Desktop */}
-        <aside className="hidden w-64 shrink-0 border-r bg-background/60 lg:block">
+        <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:block">
           <div className="sticky top-16 flex h-[calc(100dvh-4rem)] flex-col justify-between p-4">
-            <div className="space-y-4">
-              <nav className="space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = isRouteActive(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                        active
-                          ? "bg-primary text-primary-foreground shadow-xs"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                        item.adminOnly &&
-                          !active &&
-                          "text-amber-600 dark:text-amber-400"
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
+            <div className="flex-1 overflow-y-auto pr-1">
+              {renderNavGroups()}
 
-              <div className="rounded-lg border bg-muted/40 p-3">
+              <div className="mt-6 rounded-xl border border-border bg-background/50 p-3">
                 <p className="text-xs font-semibold text-foreground">
                   Seus Perfis Ativos
                 </p>
@@ -462,17 +581,19 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               </div>
             </div>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleSignOut}
-              disabled={isLoggingOut}
-              className="w-full justify-start gap-2 text-muted-foreground hover:text-destructive"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>Encerrar Sessão</span>
-            </Button>
+            <div className="border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleSignOut}
+                disabled={isLoggingOut}
+                className="w-full justify-start gap-2 text-muted-foreground hover:text-destructive"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Encerrar Sessão</span>
+              </Button>
+            </div>
           </div>
         </aside>
 
@@ -485,9 +606,9 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
       {/* Navegação Inferior Fixa no Mobile */}
       <nav
         aria-label="Navegação principal mobile"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur lg:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
           {mobilePrimaryTabs.map((item) => {
             const Icon = item.icon;
             const active = isRouteActive(item.href);
@@ -496,7 +617,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors",
+                  "flex min-h-[52px] flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-colors",
                   active
                     ? "text-primary"
                     : "text-muted-foreground hover:text-foreground"

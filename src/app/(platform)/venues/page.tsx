@@ -98,6 +98,7 @@ export default async function VenuesPage({ searchParams }: VenuesPageProps) {
 
       <VenuesExplorerClient
         currentUserId={user.id}
+        canCreateVenue={isVenueOwner}
         initialVenues={venues}
         sports={sports}
         initialState={selectedState}

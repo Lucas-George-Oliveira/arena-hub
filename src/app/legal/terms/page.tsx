@@ -12,13 +12,13 @@ export default function TermsPage() {
       <div className="space-y-2">
         <div className="inline-flex items-center gap-2 rounded-full border bg-muted px-3 py-1 text-xs font-semibold">
           <FileText className="h-3.5 w-3.5 text-primary" />
-          Regras de Utilização • Arena Hub
+          Regras de Utilização • Entrosa
         </div>
         <h1 className="text-3xl font-extrabold tracking-tight">
           Termos de Uso
         </h1>
         <p className="text-sm text-muted-foreground">
-          Última atualização: Dezembro de 2026 • Ao utilizar a Arena Hub, você
+          Última atualização: Dezembro de 2026 • Ao utilizar o Entrosa, você
           concorda com as condições abaixo.
         </p>
       </div>

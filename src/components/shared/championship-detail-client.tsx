@@ -1258,7 +1258,7 @@ export function ChampionshipDetailClient({
                   </p>
                   <p>
                     <strong>Pagamento Protegido (Custódia):</strong> O valor fica
-                    retido com segurança na Arena Hub e só é repassado ao
+                    retido com segurança no Entrosa e só é repassado ao
                     organizador após a conclusão oficial do campeonato. Consulte
                     nossa{" "}
                     <Link

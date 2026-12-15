@@ -160,7 +160,7 @@ export function VenueDetailClient({
   const whatsappDigits = venue.whatsapp?.replace(/\D/g, "") ?? "";
   const whatsappUrl = whatsappDigits
     ? `https://wa.me/55${whatsappDigits}?text=${encodeURIComponent(
-        `Olá! Vi a arena ${venue.name} no Arena Hub e gostaria de verificar horários disponíveis.`
+        `Olá! Vi a arena ${venue.name} no Entrosa e gostaria de verificar horários disponíveis.`
       )}`
     : null;
 

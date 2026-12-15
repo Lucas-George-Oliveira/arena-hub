@@ -411,7 +411,7 @@ export function OnboardingForm({
           <section className="space-y-4">
             <div className="flex items-center gap-2 border-b pb-2 text-sm font-semibold text-foreground">
               <ShieldCheck className="h-4 w-4 text-primary" />
-              <span>2. Como você vai usar o Arena Hub?</span>
+              <span>2. Como você vai usar o Entrosa?</span>
             </div>
 
             <div className="grid gap-3">

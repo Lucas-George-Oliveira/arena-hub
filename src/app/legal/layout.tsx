@@ -23,8 +23,8 @@ export default function LegalLayout({
               <ArrowLeft className="h-4 w-4" />
               Voltar
             </Link>
-            <span className="text-sm font-extrabold tracking-tight text-primary">
-              Arena Hub • Jurídico & Transparência
+            <span className="text-sm font-bold tracking-tight text-primary">
+              Entrosa • Jurídico & Transparência
             </span>
           </div>
 

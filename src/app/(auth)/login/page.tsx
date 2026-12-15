@@ -3,7 +3,8 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Loader2, Lock, Mail, Trophy } from "lucide-react";
+import { AlertCircle, Loader2, Lock, Mail } from "lucide-react";
+import { EntrosaLogo } from "@/components/shared/entrosa-logo";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -80,13 +81,13 @@ function LoginFormContent() {
   }
 
   return (
-    <Card className="w-full max-w-md border-border/60 shadow-lg">
-      <CardHeader className="space-y-2 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-          <Trophy className="h-6 w-6" />
+    <Card className="w-full max-w-md border-border bg-card shadow-xl">
+      <CardHeader className="space-y-3 text-center">
+        <div className="mx-auto">
+          <EntrosaLogo size="lg" showText={false} />
         </div>
         <CardTitle className="text-2xl font-bold tracking-tight">
-          Entrar no Arena Hub
+          Entrar no Entrosa
         </CardTitle>
         <CardDescription>
           Conecte sua equipe, marque amistosos e dispute campeonatos na sua região.
@@ -175,7 +176,7 @@ function LoginFormContent() {
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/30 px-4 py-8">
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-8">
       <Suspense
         fallback={
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

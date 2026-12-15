@@ -48,7 +48,7 @@ export function TeamsFilterBar({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <LocationSelect
         stateValue={state}
         cityValue={city}
@@ -62,11 +62,11 @@ export function TeamsFilterBar({
         cityLabel="Município (IBGE)"
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
           <label
             htmlFor="teams-sport"
-            className="text-xs font-medium text-muted-foreground"
+            className="block text-xs font-medium text-muted-foreground"
           >
             Modalidade
           </label>
@@ -74,7 +74,7 @@ export function TeamsFilterBar({
             id="teams-sport"
             value={sportId}
             onChange={(e) => setSportId(e.target.value)}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+            className="flex min-h-[44px] w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 sm:min-h-[38px]"
           >
             <option value="">Todas as modalidades</option>
             {sports.map((sport) => (
@@ -85,35 +85,37 @@ export function TeamsFilterBar({
           </select>
         </div>
 
-        <div className="space-y-1 lg:col-span-2">
+        <div className="space-y-1.5 lg:col-span-2">
           <label
             htmlFor="teams-q"
-            className="text-xs font-medium text-muted-foreground"
+            className="block text-xs font-medium text-muted-foreground"
           >
             Nome do Time
           </label>
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="teams-q"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar time ou atlética..."
-              className="h-9 pl-8"
+              className="min-h-[44px] pl-9 sm:min-h-[38px]"
             />
           </div>
         </div>
 
-        <div className="flex items-end gap-2">
-          <Button type="submit" size="sm" className="h-9 flex-1 font-semibold">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end md:col-span-2 lg:col-span-1">
+          <Button
+            type="submit"
+            className="min-h-[44px] w-full flex-1 font-semibold sm:min-h-[38px] sm:w-auto"
+          >
             Filtrar
           </Button>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
             onClick={handleReset}
-            className="h-9"
+            className="min-h-[44px] w-full sm:min-h-[38px] sm:w-auto"
           >
             Limpar
           </Button>

@@ -9,8 +9,8 @@ import {
   Loader2,
   Lock,
   Mail,
-  Trophy,
 } from "lucide-react";
+import { EntrosaLogo } from "@/components/shared/entrosa-logo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -103,8 +103,8 @@ export default function RegisterPage() {
 
   if (awaitingEmailConfirmation) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/30 px-4 py-8">
-        <Card className="w-full max-w-md border-border/60 shadow-lg">
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-8">
+        <Card className="w-full max-w-md border-border bg-card shadow-xl">
           <CardHeader className="space-y-2 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
               <CheckCircle2 className="h-6 w-6" />
@@ -137,14 +137,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/30 px-4 py-8">
-      <Card className="w-full max-w-md border-border/60 shadow-lg">
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <Trophy className="h-6 w-6" />
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-8">
+      <Card className="w-full max-w-md border-border bg-card shadow-xl">
+        <CardHeader className="space-y-3 text-center">
+          <div className="mx-auto">
+            <EntrosaLogo size="lg" showText={false} />
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight">
-            Criar conta no Arena Hub
+            Criar conta no Entrosa
           </CardTitle>
           <CardDescription>
             Cadastre-se como atleta, capitão de atlética, organizador de torneios

@@ -49,72 +49,72 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: #F6F4FB;
+  --foreground: #181426;
+  --card: #FFFFFF;
+  --card-foreground: #181426;
+  --popover: #FFFFFF;
+  --popover-foreground: #181426;
+  --primary: #7C66DC;
+  --primary-foreground: #FFFFFF;
+  --secondary: #ECE8F8;
+  --secondary-foreground: #181426;
+  --muted: #EFEBF9;
+  --muted-foreground: #625B78;
+  --accent: #ECE8F8;
+  --accent-foreground: #181426;
+  --destructive: #E5484D;
+  --border: #DDD6F0;
+  --input: #FFFFFF;
+  --ring: #7C66DC;
+  --chart-1: #7C66DC;
+  --chart-2: #9E98B3;
+  --chart-3: #6B54CE;
+  --chart-4: #4A3B8F;
+  --chart-5: #2F2A42;
+  --radius: 0.75rem;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #181426;
+  --sidebar-primary: #7C66DC;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #ECE8F8;
+  --sidebar-accent-foreground: #181426;
+  --sidebar-border: #DDD6F0;
+  --sidebar-ring: #7C66DC;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #13111A;
+  --foreground: #F4F2FA;
+  --card: #1D1A29;
+  --card-foreground: #F4F2FA;
+  --popover: #1D1A29;
+  --popover-foreground: #F4F2FA;
+  --primary: #7C66DC;
+  --primary-foreground: #FFFFFF;
+  --secondary: #252136;
+  --secondary-foreground: #F4F2FA;
+  --muted: #252136;
+  --muted-foreground: #9E98B3;
+  --accent: #252136;
+  --accent-foreground: #F4F2FA;
+  --destructive: #E5484D;
+  --border: #2F2A42;
+  --input: #171421;
+  --ring: #7C66DC;
+  --chart-1: #7C66DC;
+  --chart-2: #9E98B3;
+  --chart-3: #6B54CE;
+  --chart-4: #504480;
+  --chart-5: #2F2A42;
+  --sidebar: #1D1A29;
+  --sidebar-foreground: #F4F2FA;
+  --sidebar-primary: #7C66DC;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #252136;
+  --sidebar-accent-foreground: #F4F2FA;
+  --sidebar-border: #2F2A42;
+  --sidebar-ring: #7C66DC;
 }
 
 @layer base {
@@ -122,9 +122,20 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
   }
   html {
     @apply font-sans;
+  }
+  select,
+  textarea {
+    background-color: var(--input);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  select:focus-visible,
+  textarea:focus-visible {
+    border-color: var(--ring);
+    outline: none;
   }
 }

@@ -36,7 +36,7 @@ export default function PaymentsAndRefundsPage() {
             fraudes ou cancelamentos unilaterais,{" "}
             <strong className="text-foreground">
               todo valor pago a título de inscrição em campeonatos permanece
-              retido sob custódia da plataforma Arena Hub
+              retido sob custódia da plataforma Entrosa
             </strong>{" "}
             desde a confirmação do pagamento (status{" "}
             <code>HELD_IN_ESCROW</code>).
@@ -119,7 +119,7 @@ export default function PaymentsAndRefundsPage() {
             </li>
             <li>
               Durante a análise de disputa, os valores permanecem bloqueados pela
-              moderação administrativa da Arena Hub até decisão final e eventual
+              moderação administrativa do Entrosa até decisão final e eventual
               devolução integral aos pagadores afetados.
             </li>
           </ul>

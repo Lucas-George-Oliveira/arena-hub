@@ -7,6 +7,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
+import { EmptyStateCard } from "@/components/shared/empty-state-card";
 import { ExploreFilterBar } from "@/components/shared/explore-filter-bar";
 import { ExploreVenuesSection } from "@/components/shared/explore-venues-section";
 import { Badge } from "@/components/ui/badge";
@@ -24,8 +25,9 @@ import {
   ChampionshipStatus,
   SkillLevel,
   TeamMemberStatus,
+  UserRole,
 } from "@/generated/prisma/client";
-import { requireUser } from "@/lib/auth/rbac";
+import { hasRole, requireUser } from "@/lib/auth/rbac";
 import {
   formatCityState,
   getRegionByState,
@@ -102,6 +104,8 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
   const searchQuery = params.q?.trim() || "";
 
   const now = new Date();
+  const canCreateChampionship = hasRole(user, UserRole.ORGANIZER);
+  const canCreateVenue = hasRole(user, UserRole.VENUE_OWNER);
 
   const [sports, championships, venues, openTeams] = await Promise.all([
     prisma.sport.findMany({
@@ -242,7 +246,7 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
 
       {/* Formulário de Busca e Filtro Regional */}
       <Card>
-        <CardContent className="pt-5">
+        <CardContent className="p-5 sm:p-6">
           <ExploreFilterBar
             initialState={selectedState}
             initialCity={selectedCity}
@@ -271,12 +275,19 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         </div>
 
         {championships.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              Nenhum campeonato ativo encontrado com esses filtros em{" "}
-              {selectedCity}/{selectedState}.
-            </CardContent>
-          </Card>
+          <EmptyStateCard
+            icon={<Trophy className="h-6 w-6" />}
+            title={`Nenhum campeonato ativo em ${selectedCity}/${selectedState}`}
+            description="Ainda não há torneios abertos com esses filtros na sua região. Amplie a busca ou crie um novo campeonato."
+            actionLabel={
+              canCreateChampionship
+                ? "+ Criar Novo Campeonato"
+                : "Explorar Campeonatos"
+            }
+            actionHref={
+              canCreateChampionship ? "/championships/new" : "/championships"
+            }
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {championships.map((champ) => {
@@ -376,6 +387,7 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         state={selectedState}
         sportId={selectedSportId}
         query={searchQuery}
+        canCreateVenue={canCreateVenue}
       />
 
       {/* Seção 3: Equipes Abertas para Amistosos */}
@@ -396,11 +408,15 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         </div>
 
         {openTeams.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              Nenhuma equipe encontrada para amistosos com esses filtros.
-            </CardContent>
-          </Card>
+          <EmptyStateCard
+            icon={<Swords className="h-6 w-6" />}
+            title="Nenhuma equipe disponível para amistosos"
+            description="Crie sua equipe para desafiar times da cidade ou ajuste os filtros de região e modalidade."
+            actionLabel="+ Criar Nova Equipe"
+            actionHref="/teams/new"
+            secondaryActionLabel="Ver Diretório de Times"
+            secondaryActionHref="/teams"
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {openTeams.map((team) => (

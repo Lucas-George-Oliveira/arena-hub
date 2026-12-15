@@ -160,7 +160,7 @@ export function SettingsClient({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `arena-hub-meus-dados-${userId.slice(0, 8)}.json`;
+      a.download = `entrosa-meus-dados-${userId.slice(0, 8)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();

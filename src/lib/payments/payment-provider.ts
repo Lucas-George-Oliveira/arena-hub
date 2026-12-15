@@ -89,7 +89,7 @@ class MockPaymentProvider implements PaymentProvider {
   ): string {
     const amountFormatted = (grossAmountCents / 100).toFixed(2);
     const txRef = providerTxId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 20);
-    return `00020126580014BR.GOV.BCB.PIX0136arenahub-sandbox@pagamentos.local520400005303986540${amountFormatted.length}${amountFormatted}5802BR5913ARENA HUB DEV6009SAO PAULO62240520${txRef}6304MOCK`;
+    return `00020126580014BR.GOV.BCB.PIX0136entrosa-sandbox@pagamentos.local520400005303986540${amountFormatted.length}${amountFormatted}5802BR5911ENTROSA DEV6009SAO PAULO62240520${txRef}6304MOCK`;
   }
 
   async createCheckout(

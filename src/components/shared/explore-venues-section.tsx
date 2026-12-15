@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Loader2, MapPin, ShieldCheck, Sparkles } from "lucide-react";
 import { searchLocalVenuesAction } from "@/actions/venue.actions";
+import { EmptyStateCard } from "@/components/shared/empty-state-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -38,6 +39,7 @@ interface ExploreVenuesSectionProps {
   state: string;
   sportId: string;
   query: string;
+  canCreateVenue?: boolean;
 }
 
 export function ExploreVenuesSection({
@@ -46,6 +48,7 @@ export function ExploreVenuesSection({
   state,
   sportId,
   query,
+  canCreateVenue = false,
 }: ExploreVenuesSectionProps) {
   const [venues, setVenues] = useState<ExploreVenueItem[]>(initialVenues);
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -104,11 +107,15 @@ export function ExploreVenuesSection({
       </div>
 
       {venues.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            Nenhuma arena cadastrada com esses filtros em {city}/{state}.
-          </CardContent>
-        </Card>
+        <EmptyStateCard
+          icon={<MapPin className="h-6 w-6" />}
+          title={`Nenhuma arena cadastrada em ${city}/${state}`}
+          description="Ainda não há quadras ou complexos esportivos listados para esses filtros na cidade selecionada."
+          actionLabel={
+            canCreateVenue ? "+ Cadastrar Arena" : "Explorar Todas as Arenas"
+          }
+          actionHref={canCreateVenue ? "/venues/new" : "/venues"}
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {venues.map((venue) => (

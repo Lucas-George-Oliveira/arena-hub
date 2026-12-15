@@ -539,7 +539,7 @@ export function AdminDashboardClient({
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-6 w-6 text-primary" />
             <h1 className="text-2xl font-bold tracking-tight">
-              Painel Super Admin • Arena Hub
+              Painel Super Admin • Entrosa
             </h1>
           </div>
           <p className="text-sm text-muted-foreground">

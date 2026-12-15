@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Poppins } from "next/font/google";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const poppins = Poppins({
+  variable: "--font-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const geistMono = Geist_Mono({
@@ -16,11 +17,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Arena Hub — Campeonatos, Amistosos e Arenas Esportivas",
-    template: "%s | Arena Hub",
+    default: "Entrosa — Conexão Esportiva, Times e Campeonatos",
+    template: "%s | Entrosa",
   },
   description:
-    "Plataforma esportiva regional para gestão de times, atléticas universitárias, amistosos, arenas e campeonatos oficiais.",
+    "Plataforma de conexão esportiva para gestão de times, atléticas universitárias, amistosos, arenas e campeonatos oficiais.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -28,12 +29,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="pt-BR"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${poppins.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col font-sans">
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
+          defaultTheme="dark"
           enableSystem
           disableTransitionOnChange
         >

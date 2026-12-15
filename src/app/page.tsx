@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MapPin, ShieldCheck, Swords, Trophy, Users } from "lucide-react";
+import { EntrosaLogo } from "@/components/shared/entrosa-logo";
 import { buttonVariants } from "@/components/ui/button";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
@@ -20,16 +21,10 @@ export default async function HomePage() {
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       {/* Cabeçalho */}
-      <header className="border-b bg-background/95 backdrop-blur">
+      <header className="border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 font-bold tracking-tight"
-          >
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Trophy className="h-5 w-5" />
-            </div>
-            <span className="text-lg">Arena Hub</span>
+          <Link href="/" className="shrink-0">
+            <EntrosaLogo size="md" />
           </Link>
 
           <div className="flex items-center gap-2">

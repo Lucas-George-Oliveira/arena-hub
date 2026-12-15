@@ -69,7 +69,7 @@ export function ChampionshipsFilterBar({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <LocationSelect
         stateValue={state}
         cityValue={city}
@@ -83,14 +83,14 @@ export function ChampionshipsFilterBar({
         cityLabel="Município (IBGE)"
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <div className="relative lg:col-span-2">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="relative md:col-span-2 lg:col-span-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar torneio por nome..."
-            className="h-9 pl-9 text-sm"
+            className="min-h-[44px] pl-9 text-sm sm:min-h-[38px]"
           />
         </div>
 
@@ -98,7 +98,7 @@ export function ChampionshipsFilterBar({
           value={sportId}
           onChange={(e) => setSportId(e.target.value)}
           aria-label="Modalidade"
-          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+          className="flex min-h-[44px] w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 sm:min-h-[38px]"
         >
           <option value="">Todas as modalidades</option>
           {sports.map((sport) => (
@@ -112,7 +112,7 @@ export function ChampionshipsFilterBar({
           value={scope}
           onChange={(e) => setScope(e.target.value)}
           aria-label="Abrangência"
-          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+          className="flex min-h-[44px] w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 sm:min-h-[38px]"
         >
           <option value="">Todas abrangências</option>
           {CHAMPIONSHIP_SCOPES.map((sc) => (
@@ -126,7 +126,7 @@ export function ChampionshipsFilterBar({
           value={status}
           onChange={(e) => setStatus(e.target.value)}
           aria-label="Status"
-          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+          className="flex min-h-[44px] w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 sm:min-h-[38px]"
         >
           <option value="">Todos os status</option>
           <option value="OPEN_REGISTRATION">Inscrições Abertas</option>
@@ -136,21 +136,23 @@ export function ChampionshipsFilterBar({
             <option value="DRAFT">Meus Rascunhos</option>
           )}
         </select>
+      </div>
 
-        <div className="flex gap-2">
-          <Button type="submit" size="sm" className="h-9 flex-1 font-semibold">
-            Filtrar
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleReset}
-            className="h-9"
-          >
-            Limpar
-          </Button>
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+        <Button
+          type="submit"
+          className="min-h-[44px] w-full font-semibold sm:min-h-[38px] sm:w-auto sm:px-6"
+        >
+          Filtrar Campeonatos
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={handleReset}
+          className="min-h-[44px] w-full sm:min-h-[38px] sm:w-auto sm:px-5"
+        >
+          Limpar
+        </Button>
       </div>
     </form>
   );

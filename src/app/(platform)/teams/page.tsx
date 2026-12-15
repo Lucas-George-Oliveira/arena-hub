@@ -7,6 +7,7 @@ import {
   Swords,
   Users,
 } from "lucide-react";
+import { EmptyStateCard } from "@/components/shared/empty-state-card";
 import { TeamsFilterBar } from "@/components/shared/teams-filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -172,28 +173,13 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
         </div>
 
         {myTeams.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center justify-center py-10 text-center">
-              <Shield className="h-10 w-10 text-muted-foreground/60" />
-              <h3 className="mt-3 text-base font-semibold">
-                Você ainda não participa de nenhuma equipe
-              </h3>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                Crie sua própria equipe ou atlética para gerenciar jogadores,
-                marcar amistosos e disputar campeonatos oficiais.
-              </p>
-              <Link
-                href="/teams/new"
-                className={cn(
-                  buttonVariants({ size: "sm" }),
-                  "mt-4 gap-1.5 font-semibold"
-                )}
-              >
-                <Plus className="h-4 w-4" />
-                <span>Criar Minha Primeira Equipe</span>
-              </Link>
-            </CardContent>
-          </Card>
+          <EmptyStateCard
+            icon={<Shield className="h-6 w-6" />}
+            title="Você ainda não participa de nenhuma equipe"
+            description="Crie sua própria equipe ou atlética para gerenciar jogadores, marcar amistosos e disputar campeonatos oficiais."
+            actionLabel="+ Criar Minha Primeira Equipe"
+            actionHref="/teams/new"
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {myTeams.map((membership) => {
@@ -306,7 +292,7 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
 
         {/* Barra de Filtros */}
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="p-5 sm:p-6">
             <TeamsFilterBar
               initialState={selectedState}
               initialCity={selectedCity}
@@ -318,11 +304,13 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
         </Card>
 
         {regionalTeams.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="py-10 text-center text-sm text-muted-foreground">
-              Nenhuma equipe encontrada com esses filtros em {locationLabel}.
-            </CardContent>
-          </Card>
+          <EmptyStateCard
+            icon={<Users className="h-6 w-6" />}
+            title={`Nenhuma equipe encontrada em ${locationLabel}`}
+            description="Ainda não há equipes cadastradas com esses filtros na localidade escolhida. Crie uma equipe ou amplie a região."
+            actionLabel="+ Criar Nova Equipe"
+            actionHref="/teams/new"
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {regionalTeams.map((team) => {

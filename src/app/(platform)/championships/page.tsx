@@ -263,7 +263,7 @@ export default async function ChampionshipsPage({
 
       {/* Filtros */}
       <Card>
-        <CardContent className="pt-5">
+        <CardContent className="p-5 sm:p-6">
           <ChampionshipsFilterBar
             initialQuery={queryText}
             initialSportId={selectedSportId}
@@ -279,16 +279,42 @@ export default async function ChampionshipsPage({
 
       {/* Grid de Campeonatos */}
       {championships.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <Trophy className="mb-3 h-10 w-10 text-muted-foreground/60" />
-            <p className="text-base font-semibold">
+        <Card className="border-dashed border-border bg-card/60 shadow-none">
+          <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/25 bg-primary/15 text-primary">
+              <Trophy className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-semibold text-foreground">
               Nenhum campeonato encontrado
+            </h3>
+            <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+              Não localizamos torneios com esses filtros. Experimente limpar a
+              busca ou dê o pontapé inicial criando o seu campeonato.
             </p>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              Tente limpar os filtros de busca ou aguarde novos torneios serem
-              publicados na sua região.
-            </p>
+            <div className="mt-5 flex w-full flex-col items-center justify-center gap-2.5 sm:w-auto sm:flex-row">
+              {canCreateChampionship ? (
+                <Link
+                  href="/championships/new"
+                  className={cn(
+                    buttonVariants({ variant: "default" }),
+                    "min-h-[44px] w-full gap-1.5 px-5 font-semibold sm:w-auto"
+                  )}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Criar Novo Campeonato</span>
+                </Link>
+              ) : (
+                <Link
+                  href={`/profile/${user.id}`}
+                  className={cn(
+                    buttonVariants({ variant: "default" }),
+                    "min-h-[44px] w-full gap-1.5 px-5 font-semibold sm:w-auto"
+                  )}
+                >
+                  <span>Solicitar Credenciamento de Organizador</span>
+                </Link>
+              )}
+            </div>
           </CardContent>
         </Card>
       ) : (

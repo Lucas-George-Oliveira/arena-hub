@@ -18,7 +18,7 @@ export default function PrivacyLgpdPage() {
           Política de Privacidade e LGPD
         </h1>
         <p className="text-sm text-muted-foreground">
-          Última atualização: Dezembro de 2026 • Descreve como a Arena Hub
+          Última atualização: Dezembro de 2026 • Descreve como o Entrosa
           coleta, trata, armazena e protege seus dados pessoais.
         </p>
       </div>
@@ -70,7 +70,7 @@ export default function PrivacyLgpdPage() {
         </CardHeader>
         <CardContent className="space-y-3 text-sm leading-relaxed text-muted-foreground">
           <p>
-            A Arena Hub não comercializa dados pessoais. Os documentos enviados no
+            O Entrosa não comercializa dados pessoais. Os documentos enviados no
             fluxo de credenciamento de organizadores ou proprietários de arenas
             são armazenados em repositório privado com acesso restrito por URL
             assinada temporária, acessível apenas ao titular e à administração
