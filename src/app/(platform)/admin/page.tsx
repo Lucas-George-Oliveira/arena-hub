@@ -36,8 +36,11 @@ export default async function AdminPage() {
     boostCampaigns,
     recentTransactions,
     verificationRequests,
+    federationRequests,
     supportTickets,
     recentFeedPosts,
+    badges,
+    sports,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { isBanned: true } }),
@@ -171,6 +174,23 @@ export default async function AdminPage() {
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       take: 30,
     }),
+    prisma.federationVerificationRequest.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            email: true,
+          },
+        },
+        sport: {
+          select: { name: true },
+        },
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 30,
+    }),
     prisma.supportTicket.findMany({
       include: {
         user: {
@@ -197,6 +217,18 @@ export default async function AdminPage() {
       },
       orderBy: { createdAt: "desc" },
       take: 25,
+    }),
+    prisma.badge.findMany({
+      include: {
+        sport: { select: { id: true, name: true } },
+        _count: { select: { userBadges: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.sport.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
     }),
   ]);
 
@@ -283,6 +315,17 @@ export default async function AdminPage() {
         createdAt: vr.createdAt.toISOString(),
         user: vr.user,
       }))}
+      federationRequests={federationRequests.map((fr) => ({
+        id: fr.id,
+        federationName: fr.federationName,
+        federationCode: fr.federationCode,
+        sportName: fr.sport?.name ?? null,
+        status: fr.status,
+        rejectionReason: fr.rejectionReason,
+        hasDocument: Boolean(fr.documentUrl),
+        createdAt: fr.createdAt.toISOString(),
+        user: fr.user,
+      }))}
       supportTickets={supportTickets.map((st) => ({
         id: st.id,
         category: st.category,
@@ -303,6 +346,19 @@ export default async function AdminPage() {
         createdAt: fp.createdAt.toISOString(),
         author: fp.author,
       }))}
+      badges={badges.map((b) => ({
+        id: b.id,
+        slug: b.slug,
+        name: b.name,
+        description: b.description,
+        iconUrl: b.iconUrl,
+        category: b.category,
+        criteriaType: b.criteriaType,
+        criteriaThreshold: b.criteriaThreshold,
+        sportName: b.sport?.name ?? null,
+        awardedCount: b._count.userBadges,
+      }))}
+      sports={sports}
     />
   );
 }

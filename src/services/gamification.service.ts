@@ -238,35 +238,52 @@ export async function evaluateAndAwardBadgesForUser(
 ): Promise<AwardedBadgeSummary[]> {
   const { userId, sportId, championshipContext } = params;
 
-  const [user, sportProfile, friendliesCount, candidateBadges, existingUserBadges] =
-    await Promise.all([
-      db.user.findUnique({
-        where: { id: userId },
-        select: { id: true, fullName: true, city: true, state: true },
-      }),
-      db.playerSportProfile.findUnique({
-        where: { userId_sportId: { userId, sportId } },
-      }),
-      db.matchPlayerStat.count({
-        where: {
-          userId,
-          attended: true,
-          match: {
-            type: MatchType.FRIENDLY,
-            status: MatchStatus.FINISHED,
-          },
+  const [
+    user,
+    sportProfile,
+    globalFriendliesCount,
+    sportFriendliesCount,
+    candidateBadges,
+    existingUserBadges,
+  ] = await Promise.all([
+    db.user.findUnique({
+      where: { id: userId },
+      select: { id: true, fullName: true, city: true, state: true },
+    }),
+    db.playerSportProfile.findUnique({
+      where: { userId_sportId: { userId, sportId } },
+    }),
+    db.matchPlayerStat.count({
+      where: {
+        userId,
+        attended: true,
+        match: {
+          type: MatchType.FRIENDLY,
+          status: MatchStatus.FINISHED,
         },
-      }),
-      db.badge.findMany({
-        where: {
-          OR: [{ sportId: null }, { sportId }],
+      },
+    }),
+    db.matchPlayerStat.count({
+      where: {
+        userId,
+        attended: true,
+        match: {
+          sportId,
+          type: MatchType.FRIENDLY,
+          status: MatchStatus.FINISHED,
         },
-      }),
-      db.userBadge.findMany({
-        where: { userId },
-        select: { badgeId: true, championshipId: true },
-      }),
-    ]);
+      },
+    }),
+    db.badge.findMany({
+      where: {
+        OR: [{ sportId: null }, { sportId }],
+      },
+    }),
+    db.userBadge.findMany({
+      where: { userId },
+      select: { badgeId: true, championshipId: true },
+    }),
+  ]);
 
   if (!user || !sportProfile) {
     return [];
@@ -297,8 +314,13 @@ export async function evaluateAndAwardBadgesForUser(
       case "MATCHES_PLAYED":
         meetsCriteria = sportProfile.matchesPlayed >= badge.criteriaThreshold;
         break;
+      case "WINS_TOTAL":
+        meetsCriteria = sportProfile.wins >= badge.criteriaThreshold;
+        break;
       case "FRIENDLIES_PLAYED":
-        meetsCriteria = friendliesCount >= badge.criteriaThreshold;
+        meetsCriteria =
+          (badge.sportId ? sportFriendliesCount : globalFriendliesCount) >=
+          badge.criteriaThreshold;
         break;
       case "GOALS_OR_POINTS_TOTAL":
         meetsCriteria = sportProfile.goalsOrPoints >= badge.criteriaThreshold;

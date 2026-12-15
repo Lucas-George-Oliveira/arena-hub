@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z, ZodError } from "zod";
 import {
+  BadgeCategory,
   BoostStatus,
   BoostTargetType,
   ChampionshipStatus,
   EscrowStatus,
+  FeedPostType,
   MatchStatus,
   SupportTicketStatus,
   TransactionStatus,
@@ -768,6 +770,145 @@ export async function moderateSupportTicketAction(
   }
 }
 
+const resolveFederationVerificationSchema = z.object({
+  requestId: z.string().min(1),
+  decision: z.enum(["APPROVE", "REJECT"]),
+  rejectionReason: z.string().trim().max(500).optional().nullable(),
+});
+
+export async function resolveFederationVerificationAction(
+  rawInput: z.infer<typeof resolveFederationVerificationSchema>
+) {
+  try {
+    const adminUser = await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+    const input = resolveFederationVerificationSchema.parse(rawInput);
+
+    const req = await prisma.federationVerificationRequest.findUnique({
+      where: { id: input.requestId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            city: true,
+            state: true,
+          },
+        },
+      },
+    });
+
+    if (!req) {
+      return {
+        success: false as const,
+        error: "Solicitação de atleta federado não encontrada.",
+      };
+    }
+
+    if (req.status !== VerificationStatus.PENDING) {
+      return {
+        success: false as const,
+        error: "Esta solicitação já foi analisada anteriormente.",
+      };
+    }
+
+    if (input.decision === "REJECT" && !input.rejectionReason?.trim()) {
+      return {
+        success: false as const,
+        error: "Informe o motivo da recusa.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.federationVerificationRequest.update({
+        where: { id: req.id },
+        data: {
+          status:
+            input.decision === "APPROVE"
+              ? VerificationStatus.APPROVED
+              : VerificationStatus.REJECTED,
+          rejectionReason:
+            input.decision === "REJECT"
+              ? (input.rejectionReason?.trim() ?? null)
+              : null,
+          reviewedById: adminUser.id,
+          reviewedAt: new Date(),
+        },
+      });
+
+      if (input.decision === "APPROVE") {
+        await tx.user.update({
+          where: { id: req.userId },
+          data: {
+            isFederated: true,
+            federationName: req.federationName,
+            federationCode: req.federationCode,
+          },
+        });
+
+        const federatedBadge = await tx.badge.upsert({
+          where: { slug: "atleta-federado" },
+          update: {},
+          create: {
+            slug: "atleta-federado",
+            name: "Atleta Federado",
+            description:
+              "Atleta com registro oficial verificado pela administração junto à entidade esportiva.",
+            iconUrl: "/placeholders/badges/federated.svg",
+            category: BadgeCategory.MILESTONE,
+            criteriaType: "FEDERATED_VERIFIED",
+            criteriaThreshold: 1,
+          },
+        });
+
+        const alreadyHasBadge = await tx.userBadge.findFirst({
+          where: {
+            userId: req.userId,
+            badgeId: federatedBadge.id,
+          },
+          select: { id: true },
+        });
+
+        if (!alreadyHasBadge) {
+          await tx.userBadge.create({
+            data: {
+              userId: req.userId,
+              badgeId: federatedBadge.id,
+            },
+          });
+
+          await tx.feedPost.create({
+            data: {
+              authorId: req.userId,
+              type: FeedPostType.BADGE_EARNED,
+              title: `${req.user.fullName} recebeu o selo oficial "Atleta Federado"!`,
+              content: `Registro confirmado em ${req.federationName} (${req.federationCode}).`,
+              city: req.user.city,
+              state: req.user.state,
+              sportId: req.sportId,
+              badgeId: federatedBadge.id,
+            },
+          });
+        }
+      }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath(`/profile/${req.userId}`);
+    revalidatePath("/teams");
+    revalidatePath("/feed");
+
+    return {
+      success: true as const,
+      data: { decision: input.decision },
+    };
+  } catch (error) {
+    return handleActionError<{ decision: string }>(error);
+  }
+}
+
 export async function adminDeleteFeedPostAction(postId: string) {
   try {
     await requireRole(UserRole.ADMIN, {
@@ -781,6 +922,120 @@ export async function adminDeleteFeedPostAction(postId: string) {
 
     revalidatePath("/admin");
     revalidatePath("/feed");
+    return { success: true as const, data: { deleted: true } };
+  } catch (error) {
+    return handleActionError<{ deleted: boolean }>(error);
+  }
+}
+
+const BADGE_CRITERIA_TYPES = [
+  "MATCHES_PLAYED",
+  "WINS_TOTAL",
+  "FRIENDLIES_PLAYED",
+  "GOALS_OR_POINTS_TOTAL",
+  "ASSISTS_TOTAL",
+  "SAVES_OR_BLOCKS_TOTAL",
+  "MVP_COUNT",
+  "CHAMPIONSHIP_TITLE",
+] as const;
+
+const createBadgeSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3, "Informe o nome da conquista (mínimo 3 caracteres).")
+    .max(80, "Nome muito longo."),
+  description: z
+    .string()
+    .trim()
+    .min(5, "Informe uma descrição para a conquista.")
+    .max(300, "Descrição muito longa."),
+  category: z.nativeEnum(BadgeCategory),
+  sportId: z.string().trim().optional().nullable(),
+  criteriaType: z.enum(BADGE_CRITERIA_TYPES),
+  criteriaThreshold: z
+    .number()
+    .int()
+    .min(1, "A meta numérica mínima é 1.")
+    .max(10000),
+  iconUrl: z
+    .string()
+    .trim()
+    .min(1, "Informe ou envie um ícone para a badge.")
+    .max(500),
+});
+
+function slugifyBadge(text: string): string {
+  return (
+    text
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 50) || "conquista"
+  );
+}
+
+export async function createBadgeAction(
+  rawInput: z.infer<typeof createBadgeSchema>
+) {
+  try {
+    await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+    const input = createBadgeSchema.parse(rawInput);
+
+    const baseSlug = slugifyBadge(input.name);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (await prisma.badge.findUnique({ where: { slug }, select: { id: true } })) {
+      slug = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+
+    const created = await prisma.badge.create({
+      data: {
+        slug,
+        name: input.name,
+        description: input.description,
+        category: input.category,
+        sportId: input.sportId?.trim() || null,
+        criteriaType: input.criteriaType,
+        criteriaThreshold: input.criteriaThreshold,
+        iconUrl: input.iconUrl,
+      },
+      select: { id: true, slug: true },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/profile");
+
+    return {
+      success: true as const,
+      data: created,
+    };
+  } catch (error) {
+    return handleActionError<{ id: string; slug: string }>(error);
+  }
+}
+
+export async function deleteBadgeAction(badgeId: string) {
+  try {
+    await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+
+    await prisma.badge.delete({
+      where: { id: badgeId },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/profile");
+    revalidatePath("/feed");
+
     return { success: true as const, data: { deleted: true } };
   } catch (error) {
     return handleActionError<{ deleted: boolean }>(error);

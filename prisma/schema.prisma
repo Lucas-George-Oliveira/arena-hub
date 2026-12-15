@@ -223,6 +223,9 @@ model User {
   roles                UserRole[]         @default([PLAYER])
   isBanned             Boolean            @default(false)
   isVerifiedOrganizer  Boolean            @default(false)
+  isFederated          Boolean            @default(false)
+  federationName       String?
+  federationCode       String?
   organizerRatingAvg   Float              @default(0)
   organizerRatingCount Int                @default(0)
   profileVisibility    ProfileVisibility  @default(PUBLIC)
@@ -258,8 +261,9 @@ model User {
   sentMessages             DirectMessage[]       @relation("MessageSender")
   receivedMessages         DirectMessage[]       @relation("MessageReceiver")
   supportTickets           SupportTicket[]       @relation("TicketAuthor")
-  verificationRequests     VerificationRequest[] @relation("VerificationRequester")
-  reviewsWritten           EntityReview[]        @relation("ReviewAuthor")
+  verificationRequests     VerificationRequest[]           @relation("VerificationRequester")
+  federationRequests       FederationVerificationRequest[] @relation("FederationRequester")
+  reviewsWritten           EntityReview[]                  @relation("ReviewAuthor")
   organizerReviewsReceived EntityReview[]        @relation("ReviewTargetUser")
 
   @@index([city, state])
@@ -291,6 +295,7 @@ model Sport {
   championships       Championship[]
   badges              Badge[]
   feedPosts           FeedPost[]
+  federationRequests  FederationVerificationRequest[]
 
   @@map("sports")
 }
@@ -343,6 +348,7 @@ model Team {
   skillLevel           SkillLevel @default(INTERMEDIATE)
   isUniversityAthletic Boolean    @default(false)
   universityName       String?
+  formation            String?
 
   // Métricas históricas consolidadas da equipe
   wins                 Int        @default(0)
@@ -377,6 +383,8 @@ model TeamMember {
   role         TeamMemberRole   @default(MEMBER)
   jerseyNumber Int?
   position     String?
+  isStarter    Boolean          @default(false)
+  lineupSlot   Int?
   status       TeamMemberStatus @default(PENDING_INVITE)
   joinedAt     DateTime         @default(now())
 
@@ -946,4 +954,27 @@ model EntityReview {
   @@index([targetType, targetUserId, createdAt(sort: Desc)])
   @@index([targetType, targetVenueId, createdAt(sort: Desc)])
   @@map("entity_reviews")
+}
+
+model FederationVerificationRequest {
+  id              String             @id @default(cuid())
+  userId          String             @db.Uuid
+  sportId         String?
+  federationName  String
+  federationCode  String
+  documentUrl     String
+  status          VerificationStatus @default(PENDING)
+  adminNotes      String?            @db.Text
+  rejectionReason String?            @db.Text
+  reviewedById    String?            @db.Uuid
+  reviewedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user  User   @relation("FederationRequester", fields: [userId], references: [id], onDelete: Cascade)
+  sport Sport? @relation(fields: [sportId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("federation_verification_requests")
 }

@@ -5,15 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  Award,
   Ban,
   Building2,
   CheckCircle2,
   Coins,
   CreditCard,
   ExternalLink,
+  ImagePlus,
   LifeBuoy,
   Loader2,
   Newspaper,
+  Plus,
   RotateCcw,
   Settings,
   ShieldAlert,
@@ -26,17 +29,22 @@ import {
 } from "lucide-react";
 import {
   adminDeleteFeedPostAction,
+  createBadgeAction,
+  deleteBadgeAction,
   moderateBoostCampaignAction,
   moderateSupportTicketAction,
   moderateUserBanAction,
   refundTransactionAction,
   releaseEscrowTransactionAction,
+  resolveFederationVerificationAction,
   resolveVerificationRequestAction,
   updatePlatformConfigAction,
   verifyVenueAction,
 } from "@/actions/admin.actions";
+import { getFederationDocSignedUrlAction } from "@/actions/profile.actions";
 import { getVerificationDocSignedUrlAction } from "@/actions/verification.actions";
-import { SupportTicketStatus } from "@/generated/prisma/enums";
+import { BadgeCategory, SupportTicketStatus } from "@/generated/prisma/enums";
+import { uploadPublicImage } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -206,6 +214,36 @@ export interface AdminFeedPostItem {
   };
 }
 
+export interface AdminFederationRequestItem {
+  id: string;
+  federationName: string;
+  federationCode: string;
+  sportName: string | null;
+  status: string;
+  rejectionReason: string | null;
+  hasDocument: boolean;
+  createdAt: string;
+  user: {
+    id: string;
+    fullName: string;
+    username: string;
+    email: string;
+  };
+}
+
+export interface AdminBadgeItem {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  iconUrl: string;
+  category: string;
+  criteriaType: string;
+  criteriaThreshold: number;
+  sportName: string | null;
+  awardedCount: number;
+}
+
 interface AdminDashboardClientProps {
   currentAdminId: string;
   engagement: AdminEngagementMetrics;
@@ -216,8 +254,11 @@ interface AdminDashboardClientProps {
   boostCampaigns: AdminBoostModerationItem[];
   transactions: AdminTransactionItem[];
   verificationRequests?: AdminVerificationItem[];
+  federationRequests?: AdminFederationRequestItem[];
   supportTickets?: AdminSupportTicketItem[];
   feedPosts?: AdminFeedPostItem[];
+  badges?: AdminBadgeItem[];
+  sports?: Array<{ id: string; name: string }>;
 }
 
 function formatCurrencyBRL(cents: number): string {
@@ -249,13 +290,41 @@ export function AdminDashboardClient({
   boostCampaigns,
   transactions,
   verificationRequests = [],
+  federationRequests = [],
   supportTickets = [],
   feedPosts = [],
+  badges = [],
+  sports = [],
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const [rejectionReasons, setRejectionReasons] = useState<
     Record<string, string>
   >({});
+  const [fedRejectionReasons, setFedRejectionReasons] = useState<
+    Record<string, string>
+  >({});
+  const [badgeName, setBadgeName] = useState("");
+  const [badgeDescription, setBadgeDescription] = useState("");
+  const [badgeCategory, setBadgeCategory] = useState<BadgeCategory>(
+    BadgeCategory.PERFORMANCE
+  );
+  const [badgeSportId, setBadgeSportId] = useState("");
+  const [badgeCriteriaType, setBadgeCriteriaType] = useState<
+    | "MATCHES_PLAYED"
+    | "WINS_TOTAL"
+    | "FRIENDLIES_PLAYED"
+    | "GOALS_OR_POINTS_TOTAL"
+    | "ASSISTS_TOTAL"
+    | "SAVES_OR_BLOCKS_TOTAL"
+    | "MVP_COUNT"
+    | "CHAMPIONSHIP_TITLE"
+  >("WINS_TOTAL");
+  const [badgeThreshold, setBadgeThreshold] = useState("5");
+  const [badgeIconUrl, setBadgeIconUrl] = useState(
+    "/placeholders/badges/trophy.svg"
+  );
+  const [isUploadingBadgeIcon, setIsUploadingBadgeIcon] = useState(false);
+  const [isCreatingBadge, setIsCreatingBadge] = useState(false);
   const [ticketResponses, setTicketResponses] = useState<
     Record<string, string>
   >({});
@@ -526,6 +595,121 @@ export function AdminDashboardClient({
         return;
       }
       setSuccessMessage("Publicação removida pela moderação.");
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleOpenFederationDoc(requestId: string) {
+    setErrorMessage(null);
+    setBusyActionKey(`feddoc-${requestId}`);
+    try {
+      const res = await getFederationDocSignedUrlAction(requestId);
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      window.open(res.data.signedUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleResolveFederation(
+    requestId: string,
+    decision: "APPROVE" | "REJECT"
+  ) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`fed-${requestId}`);
+    try {
+      const res = await resolveFederationVerificationAction({
+        requestId,
+        decision,
+        rejectionReason: fedRejectionReasons[requestId] ?? null,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage(
+        decision === "APPROVE"
+          ? "Atleta Federado aprovado e badge concedida com sucesso!"
+          : "Solicitação de atleta federado recusada."
+      );
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleBadgeIconUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setErrorMessage(null);
+    setIsUploadingBadgeIcon(true);
+    try {
+      const uploaded = await uploadPublicImage({
+        bucket: "badges",
+        folder: "icons",
+        file,
+      });
+      setBadgeIconUrl(uploaded.publicUrl);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar o ícone da badge."
+      );
+    } finally {
+      setIsUploadingBadgeIcon(false);
+    }
+  }
+
+  async function handleCreateBadge(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsCreatingBadge(true);
+    try {
+      const res = await createBadgeAction({
+        name: badgeName,
+        description: badgeDescription,
+        category: badgeCategory,
+        sportId: badgeSportId || null,
+        criteriaType: badgeCriteriaType,
+        criteriaThreshold: Number(badgeThreshold) || 1,
+        iconUrl: badgeIconUrl,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setBadgeName("");
+      setBadgeDescription("");
+      setBadgeThreshold("5");
+      setBadgeIconUrl("/placeholders/badges/trophy.svg");
+      setSuccessMessage("Conquista / Badge criada com sucesso!");
+      router.refresh();
+    } finally {
+      setIsCreatingBadge(false);
+    }
+  }
+
+  async function handleDeleteBadge(badgeId: string) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`badge-${badgeId}`);
+    try {
+      const res = await deleteBadgeAction(badgeId);
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage("Badge removida do sistema.");
       router.refresh();
     } finally {
       setBusyActionKey(null);
@@ -1148,6 +1332,368 @@ export function AdminDashboardClient({
                 </div>
               );
             })
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Atletas Federados */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Award className="h-4 w-4 text-primary" />
+            Atletas Federados ({federationRequests.length})
+          </CardTitle>
+          <CardDescription>
+            Analise carteirinhas e registros oficiais para conceder o selo e a
+            badge de Atleta Federado.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {federationRequests.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhuma solicitação de atleta federado registrada.
+            </p>
+          ) : (
+            federationRequests.map((fr) => {
+              const isBusy = busyActionKey === `fed-${fr.id}`;
+              return (
+                <div
+                  key={fr.id}
+                  className="space-y-2.5 rounded-lg border p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold">
+                        {fr.user.fullName} (@{fr.user.username})
+                      </p>
+                      <p className="text-muted-foreground">
+                        Entidade: {fr.federationName} • ID: {fr.federationCode}
+                        {fr.sportName ? ` • ${fr.sportName}` : ""}
+                      </p>
+                      {fr.rejectionReason && (
+                        <p className="mt-1 text-destructive">
+                          Motivo recusa: {fr.rejectionReason}
+                        </p>
+                      )}
+                    </div>
+                    <Badge
+                      variant={
+                        fr.status === "APPROVED"
+                          ? "default"
+                          : fr.status === "REJECTED"
+                            ? "destructive"
+                            : "secondary"
+                      }
+                      className="text-[10px]"
+                    >
+                      {fr.status}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {fr.hasDocument && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenFederationDoc(fr.id)}
+                        disabled={busyActionKey === `feddoc-${fr.id}`}
+                        className="h-7 gap-1 text-xs"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Ver Carteirinha
+                      </Button>
+                    )}
+
+                    {fr.status === "PENDING" && (
+                      <>
+                        <Input
+                          placeholder="Motivo caso recuse..."
+                          value={fedRejectionReasons[fr.id] ?? ""}
+                          onChange={(e) =>
+                            setFedRejectionReasons((prev) => ({
+                              ...prev,
+                              [fr.id]: e.target.value,
+                            }))
+                          }
+                          className="h-7 max-w-xs text-xs"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleResolveFederation(fr.id, "APPROVE")
+                          }
+                          className="h-7 text-xs"
+                        >
+                          Aprovar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleResolveFederation(fr.id, "REJECT")
+                          }
+                          className="h-7 text-xs"
+                        >
+                          Recusar
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Conquistas & Badges Dinâmicas */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Trophy className="h-4 w-4 text-primary" />
+            Conquistas &amp; Badges ({badges.length})
+          </CardTitle>
+          <CardDescription>
+            Crie badges personalizadas que serão avaliadas e concedidas
+            automaticamente ao final de partidas e campeonatos.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <form
+            onSubmit={handleCreateBadge}
+            className="space-y-3 rounded-xl border border-border bg-background/50 p-4"
+          >
+            <p className="text-xs font-bold text-foreground">
+              Criar Nova Conquista / Badge
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1">
+                <Label className="text-xs">Nome da Badge *</Label>
+                <Input
+                  placeholder="Ex.: Rei das Vitórias"
+                  value={badgeName}
+                  onChange={(e) => setBadgeName(e.target.value)}
+                  required
+                  disabled={isCreatingBadge}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Categoria *</Label>
+                <select
+                  value={badgeCategory}
+                  onChange={(e) =>
+                    setBadgeCategory(e.target.value as BadgeCategory)
+                  }
+                  disabled={isCreatingBadge}
+                  className="flex h-10 w-full rounded-lg border border-border bg-input px-3 py-1 text-sm sm:h-9"
+                >
+                  <option value={BadgeCategory.PERFORMANCE}>Desempenho</option>
+                  <option value={BadgeCategory.CHAMPIONSHIP}>Campeonato</option>
+                  <option value={BadgeCategory.SOCIAL}>Social / Amistosos</option>
+                  <option value={BadgeCategory.MILESTONE}>Marco</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Modalidade</Label>
+                <select
+                  value={badgeSportId}
+                  onChange={(e) => setBadgeSportId(e.target.value)}
+                  disabled={isCreatingBadge}
+                  className="flex h-10 w-full rounded-lg border border-border bg-input px-3 py-1 text-sm sm:h-9"
+                >
+                  <option value="">Global (Todas)</option>
+                  {sports.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      {sp.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Critério Automático *</Label>
+                <select
+                  value={badgeCriteriaType}
+                  onChange={(e) =>
+                    setBadgeCriteriaType(
+                      e.target.value as typeof badgeCriteriaType
+                    )
+                  }
+                  disabled={isCreatingBadge}
+                  className="flex h-10 w-full rounded-lg border border-border bg-input px-3 py-1 text-sm sm:h-9"
+                >
+                  <option value="WINS_TOTAL">Total de Vitórias</option>
+                  <option value="MATCHES_PLAYED">Partidas Disputadas</option>
+                  <option value="FRIENDLIES_PLAYED">Amistosos Jogados</option>
+                  <option value="GOALS_OR_POINTS_TOTAL">Gols / Pontos</option>
+                  <option value="ASSISTS_TOTAL">Assistências</option>
+                  <option value="SAVES_OR_BLOCKS_TOTAL">
+                    Defesas / Bloqueios
+                  </option>
+                  <option value="MVP_COUNT">Prêmios MVP</option>
+                  <option value="CHAMPIONSHIP_TITLE">Títulos</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs">Descrição *</Label>
+                <Input
+                  placeholder="Ex.: Venceu 10 partidas oficiais ou amistosas na plataforma."
+                  value={badgeDescription}
+                  onChange={(e) => setBadgeDescription(e.target.value)}
+                  required
+                  disabled={isCreatingBadge}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Meta Numérica *</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={10000}
+                  value={badgeThreshold}
+                  onChange={(e) => setBadgeThreshold(e.target.value)}
+                  required
+                  disabled={isCreatingBadge}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Ícone padrão da badge"
+                  value={
+                    badgeIconUrl.startsWith("/placeholders/")
+                      ? badgeIconUrl
+                      : "custom"
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== "custom") {
+                      setBadgeIconUrl(e.target.value);
+                    }
+                  }}
+                  className="flex h-9 rounded-lg border border-border bg-input px-3 py-1 text-xs"
+                >
+                  <option value="/placeholders/badges/trophy.svg">
+                    Ícone Padrão: Troféu
+                  </option>
+                  <option value="/placeholders/badges/medal.svg">
+                    Ícone Padrão: Medalha
+                  </option>
+                  <option value="/placeholders/badges/flame.svg">
+                    Ícone Padrão: Chama
+                  </option>
+                  <option value="/placeholders/badges/shield.svg">
+                    Ícone Padrão: Escudo
+                  </option>
+                  {!badgeIconUrl.startsWith("/placeholders/") && (
+                    <option value="custom">Ícone Personalizado Enviado</option>
+                  )}
+                </select>
+
+                <Label
+                  htmlFor="badgeIconUpload"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-medium hover:bg-secondary/80"
+                >
+                  {isUploadingBadgeIcon ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5 text-primary" />
+                  )}
+                  <span>Enviar Ícone (badges)</span>
+                </Label>
+                <input
+                  id="badgeIconUpload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleBadgeIconUpload}
+                  className="sr-only"
+                />
+              </div>
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isCreatingBadge || isUploadingBadgeIcon}
+                className="gap-1.5 font-semibold"
+              >
+                {isCreatingBadge ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Criar Badge
+              </Button>
+            </div>
+          </form>
+
+          {badges.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhuma badge cadastrada ainda.
+            </p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {badges.map((b) => (
+                <div
+                  key={b.id}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary">
+                      {b.iconUrl.startsWith("http") ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={b.iconUrl}
+                          alt={b.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <Award className="h-4 w-4 text-primary" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-bold">{b.name}</p>
+                      <p className="line-clamp-1 text-[11px] text-muted-foreground">
+                        {b.description}
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <Badge variant="outline" className="text-[10px]">
+                          {b.criteriaType} &ge; {b.criteriaThreshold}
+                        </Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {b.sportName ?? "Global"}
+                        </Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {b.awardedCount} atleta(s)
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    disabled={busyActionKey === `badge-${b.id}`}
+                    onClick={() => handleDeleteBadge(b.id)}
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    title="Excluir badge"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>

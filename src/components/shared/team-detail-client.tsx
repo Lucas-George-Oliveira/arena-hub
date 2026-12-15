@@ -38,6 +38,7 @@ import {
   updateTeamMemberAction,
 } from "@/actions/team.actions";
 import { LocationSelect } from "@/components/shared/location-select";
+import { TeamTacticalBoard } from "@/components/shared/team-tactical-board";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -50,8 +51,14 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { ScoringType } from "@/generated/prisma/enums";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import type {
+  FifaCardTier,
+  FifaSubAttribute,
+} from "@/services/overall.service";
 import type { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
 export type TeamSkillLevel =
@@ -66,12 +73,20 @@ export interface TeamMemberItem {
   role: string;
   position: string | null;
   jerseyNumber: number | null;
+  isStarter: boolean;
+  lineupSlot: number | null;
   joinedAt: string;
+  overall: number;
+  tier: FifaCardTier;
+  attributes: FifaSubAttribute[];
   user: {
     id: string;
     fullName: string;
     username: string;
     avatarUrl: string | null;
+    isFederated: boolean;
+    federationName: string | null;
+    federationCode: string | null;
   };
 }
 
@@ -171,9 +186,13 @@ export interface TeamDetailData {
   ratingPoints: number;
   isUniversityAthletic: boolean;
   universityName: string | null;
+  formation: string | null;
   sport: {
     id: string;
     name: string;
+    slug: string;
+    teamSizeMin: number;
+    scoringType: ScoringType;
   };
   members: TeamMemberItem[];
   pendingInvites: TeamPendingInviteItem[];
@@ -185,6 +204,7 @@ interface TeamDetailClientProps {
   team: TeamDetailData;
   currentUserId: string;
   isCaptain: boolean;
+  canManageLineup: boolean;
   isMember: boolean;
   viewerPendingMembershipId: string | null;
   viewerEligibleTeams: ViewerEligibleTeamOption[];
@@ -233,6 +253,7 @@ export function TeamDetailClient({
   team,
   currentUserId,
   isCaptain,
+  canManageLineup,
   isMember,
   viewerPendingMembershipId,
   viewerEligibleTeams,
@@ -1437,7 +1458,52 @@ export function TeamDetailClient({
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <Tabs defaultValue="tactical" className="space-y-6">
+        <TabsList className="grid w-full max-w-md grid-cols-2">
+          <TabsTrigger value="tactical" className="gap-1.5 text-xs font-semibold">
+            <Shield className="h-3.5 w-3.5" />
+            <span>Prancheta &amp; Cards FIFA</span>
+          </TabsTrigger>
+          <TabsTrigger value="roster" className="gap-1.5 text-xs font-semibold">
+            <Users className="h-3.5 w-3.5" />
+            <span>Elenco &amp; Partidas ({team.members.length})</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="tactical" className="mt-0">
+          <TeamTacticalBoard
+            teamId={team.id}
+            teamName={team.name}
+            teamLogoUrl={team.logoUrl}
+            sportSlug={team.sport.slug}
+            sportName={team.sport.name}
+            teamSizeMin={team.sport.teamSizeMin}
+            scoringType={team.sport.scoringType}
+            initialFormation={team.formation}
+            canManageLineup={canManageLineup}
+            members={team.members.map((m) => ({
+              id: m.id,
+              userId: m.userId,
+              fullName: m.user.fullName,
+              username: m.user.username,
+              avatarUrl: m.user.avatarUrl,
+              position: m.position,
+              jerseyNumber: m.jerseyNumber,
+              role: m.role,
+              isStarter: m.isStarter,
+              lineupSlot: m.lineupSlot,
+              isFederated: m.user.isFederated,
+              federationName: m.user.federationName,
+              federationCode: m.user.federationCode,
+              overall: m.overall,
+              tier: m.tier,
+              attributes: m.attributes,
+            }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="roster" className="mt-0">
+          <div className="grid gap-6 lg:grid-cols-3">
         {/* Coluna Esquerda (2/3): Elenco e Convites */}
         <div className="space-y-6 lg:col-span-2">
           <Card>
@@ -1839,6 +1905,8 @@ export function TeamDetailClient({
           </Card>
         </div>
       </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

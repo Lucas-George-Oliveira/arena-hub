@@ -16,8 +16,10 @@ import {
 import { AuthError, hasRole, requireUser } from "@/lib/auth/rbac";
 import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
+import { getFormationsForSport } from "@/lib/sports/formations";
 import { ensurePlayerSportProfile } from "@/services/gamification.service";
 import {
+  assertTeamLineupManager,
   assertTeamManager,
   assertUserCanJoinTeamInSportAndChampionships,
   createTeamWithCaptain,
@@ -28,6 +30,7 @@ import {
   inviteTeamMemberSchema,
   requestJoinTeamSchema,
   respondTeamMembershipSchema,
+  updateTeamLineupSchema,
   updateTeamMemberSchema,
   updateTeamSchema,
   type CreateTeamInput,
@@ -36,6 +39,7 @@ import {
   type RequestJoinTeamInput,
   type RespondTeamMembershipInput,
   type UpdateTeamInput,
+  type UpdateTeamLineupInput,
   type UpdateTeamMemberInput,
 } from "@/validations/team-match.schema";
 
@@ -841,5 +845,108 @@ export async function deleteTeamAction(
     };
   } catch (error) {
     return handleActionError<{ teamId: string }>(error);
+  }
+}
+
+/**
+ * Atualiza o esquema tático (formação) e a lista de atletas titulares da equipe.
+ */
+export async function updateTeamLineupAction(
+  rawInput: UpdateTeamLineupInput
+): Promise<ActionResult<{ formation: string; startersCount: number }>> {
+  try {
+    const currentUser = await requireUser({ mode: "throw" });
+    const input = updateTeamLineupSchema.parse(rawInput);
+
+    const team = await assertTeamLineupManager(input.teamId, currentUser.id);
+
+    const allowedFormations = getFormationsForSport({
+      sportSlug: team.sport.slug,
+      teamSizeMin: team.sport.teamSizeMin,
+      scoringType: team.sport.scoringType,
+    });
+
+    const selectedFormation = allowedFormations.find(
+      (f) => f.code === input.formation
+    );
+
+    if (!selectedFormation) {
+      return {
+        success: false,
+        error: "Esquema tático inválido para a modalidade desta equipe.",
+      };
+    }
+
+    const validSlotSet = new Set(
+      selectedFormation.slots.map((s) => s.slotIndex)
+    );
+    for (const starter of input.starters) {
+      if (!validSlotSet.has(starter.lineupSlot)) {
+        return {
+          success: false,
+          error: "Um dos slots informados não pertence à formação escolhida.",
+        };
+      }
+    }
+
+    if (input.starters.length > 0) {
+      const starterMemberIds = input.starters.map((s) => s.memberId);
+      const validMembers = await prisma.teamMember.findMany({
+        where: {
+          id: { in: starterMemberIds },
+          teamId: team.id,
+          status: TeamMemberStatus.ACTIVE,
+          role: { not: TeamMemberRole.COACH },
+        },
+        select: { id: true },
+      });
+
+      if (validMembers.length !== starterMemberIds.length) {
+        return {
+          success: false,
+          error:
+            "Todos os titulares precisam ser atletas ativos desta equipe (técnicos não podem ocupar slots em campo).",
+        };
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.team.update({
+        where: { id: team.id },
+        data: { formation: selectedFormation.code },
+      });
+
+      await tx.teamMember.updateMany({
+        where: { teamId: team.id },
+        data: {
+          isStarter: false,
+          lineupSlot: null,
+        },
+      });
+
+      for (const starter of input.starters) {
+        await tx.teamMember.update({
+          where: { id: starter.memberId },
+          data: {
+            isStarter: true,
+            lineupSlot: starter.lineupSlot,
+          },
+        });
+      }
+    });
+
+    revalidatePath(`/teams/${team.id}`);
+
+    return {
+      success: true,
+      data: {
+        formation: selectedFormation.code,
+        startersCount: input.starters.length,
+      },
+    };
+  } catch (error) {
+    return handleActionError<{ formation: string; startersCount: number }>(
+      error
+    );
   }
 }

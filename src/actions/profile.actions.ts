@@ -2,7 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
-import { UserRole, type User } from "@/generated/prisma/client";
+import {
+  UserRole,
+  VerificationStatus,
+  type User,
+} from "@/generated/prisma/client";
 import {
   AuthError,
   getSessionAuthUser,
@@ -11,7 +15,10 @@ import {
 } from "@/lib/auth/rbac";
 import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  createSupabaseAdminClient,
+  createSupabaseServerClient,
+} from "@/lib/supabase/server";
 import {
   getGamifiedAthleteProfile,
   getLocalRankings,
@@ -20,11 +27,13 @@ import {
   completeOnboardingSchema,
   localRankingsQuerySchema,
   manageUserRoleSchema,
+  submitFederationVerificationSchema,
   updateProfileSchema,
   upsertPlayerSportProfileSchema,
   type CompleteOnboardingInput,
   type LocalRankingsQueryInput,
   type ManageUserRoleInput,
+  type SubmitFederationVerificationInput,
   type UpdateProfileInput,
   type UpsertPlayerSportProfileInput,
 } from "@/validations/profile.schema";
@@ -443,5 +452,116 @@ export async function getLocalRankingsAction(
     return handleActionError<Awaited<ReturnType<typeof getLocalRankings>>>(
       error
     );
+  }
+}
+
+/**
+ * Envia uma solicitação de verificação de Atleta Federado (com carteirinha privada).
+ */
+export async function submitFederationVerificationAction(
+  rawInput: SubmitFederationVerificationInput
+): Promise<ActionResult<{ requestId: string }>> {
+  try {
+    const user = await requireUser({ mode: "throw" });
+    const input = submitFederationVerificationSchema.parse(rawInput);
+
+    if (user.isFederated) {
+      return {
+        success: false,
+        error: "Seu perfil já possui o selo oficial de Atleta Federado.",
+      };
+    }
+
+    const existingPending = await prisma.federationVerificationRequest.findFirst(
+      {
+        where: {
+          userId: user.id,
+          status: VerificationStatus.PENDING,
+        },
+        select: { id: true },
+      }
+    );
+
+    if (existingPending) {
+      return {
+        success: false,
+        error:
+          "Você já possui uma solicitação de Atleta Federado em análise. Aguarde a moderação.",
+      };
+    }
+
+    const created = await prisma.federationVerificationRequest.create({
+      data: {
+        userId: user.id,
+        sportId: input.sportId?.trim() || null,
+        federationName: input.federationName,
+        federationCode: input.federationCode,
+        documentUrl: input.documentUrl,
+        status: VerificationStatus.PENDING,
+      },
+      select: { id: true },
+    });
+
+    revalidatePath(`/profile/${user.id}`);
+    revalidatePath("/admin");
+
+    return {
+      success: true,
+      data: { requestId: created.id },
+    };
+  } catch (error) {
+    return handleActionError<{ requestId: string }>(error);
+  }
+}
+
+/**
+ * Gera URL assinada temporária para visualizar a carteirinha enviada no bucket privado `federation-docs`.
+ */
+export async function getFederationDocSignedUrlAction(
+  requestId: string
+): Promise<ActionResult<{ signedUrl: string }>> {
+  try {
+    const user = await requireUser({ mode: "throw" });
+
+    const req = await prisma.federationVerificationRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, userId: true, documentUrl: true },
+    });
+
+    if (!req || !req.documentUrl) {
+      return { success: false, error: "Documento não encontrado." };
+    }
+
+    const isAdmin = hasRole(user, UserRole.ADMIN, { allowAdminOverride: false });
+    if (!isAdmin && req.userId !== user.id) {
+      return {
+        success: false,
+        error: "Sem permissão para acessar este documento.",
+      };
+    }
+
+    if (req.documentUrl.startsWith("http")) {
+      return { success: true, data: { signedUrl: req.documentUrl } };
+    }
+
+    const adminSupabase = createSupabaseAdminClient();
+    const { data, error } = await adminSupabase.storage
+      .from("federation-docs")
+      .createSignedUrl(req.documentUrl, 300);
+
+    if (error || !data?.signedUrl) {
+      return {
+        success: false,
+        error:
+          "Não foi possível gerar o link temporário da carteirinha. Verifique o Storage.",
+      };
+    }
+
+    return {
+      success: true,
+      data: { signedUrl: data.signedUrl },
+    };
+  } catch (error) {
+    return handleActionError<{ signedUrl: string }>(error);
   }
 }

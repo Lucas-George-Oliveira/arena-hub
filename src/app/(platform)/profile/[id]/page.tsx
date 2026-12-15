@@ -33,6 +33,7 @@ export default async function ProfileDetailPage({
     messagePermission,
     organizerReviews,
     myVerificationRequests,
+    myFederationRequests,
   ] = await Promise.all([
     getGamifiedAthleteProfile(id),
     prisma.sport.findMany({
@@ -69,6 +70,16 @@ export default async function ProfileDetailPage({
           take: 10,
         })
       : Promise.resolve([]),
+    isOwnProfile
+      ? prisma.federationVerificationRequest.findMany({
+          where: { userId: currentUser.id },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: {
+            sport: { select: { name: true } },
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   if (!profileData) {
@@ -94,6 +105,9 @@ export default async function ProfileDetailPage({
     role: user.role,
     roles: user.roles,
     isVerifiedOrganizer: user.isVerifiedOrganizer,
+    isFederated: user.isFederated,
+    federationName: user.federationName,
+    federationCode: user.federationCode,
     organizerRatingAvg: user.organizerRatingAvg,
     organizerRatingCount: user.organizerRatingCount,
     totals,
@@ -178,6 +192,15 @@ export default async function ProfileDetailPage({
         legalName: v.legalName,
         rejectionReason: v.rejectionReason,
         createdAt: v.createdAt.toISOString(),
+      }))}
+      federationRequests={myFederationRequests.map((f) => ({
+        id: f.id,
+        federationName: f.federationName,
+        federationCode: f.federationCode,
+        sportName: f.sport?.name ?? null,
+        status: f.status,
+        rejectionReason: f.rejectionReason,
+        createdAt: f.createdAt.toISOString(),
       }))}
     />
   );

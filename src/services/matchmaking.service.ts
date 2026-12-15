@@ -103,6 +103,57 @@ export async function assertTeamManager(
 }
 
 /**
+ * Verifica autoridade para edição da prancheta tática e escalação (Capitão, Co-Capitão ou Técnico).
+ */
+export async function assertTeamLineupManager(
+  teamId: string,
+  userId: string,
+  db: DbClient = prisma
+) {
+  const team = await db.team.findUnique({
+    where: { id: teamId },
+    include: {
+      sport: {
+        select: {
+          slug: true,
+          teamSizeMin: true,
+          scoringType: true,
+        },
+      },
+      members: {
+        where: {
+          userId,
+          status: TeamMemberStatus.ACTIVE,
+        },
+        select: {
+          role: true,
+        },
+      },
+    },
+  });
+
+  if (!team) {
+    throw new Error("Equipe não encontrada.");
+  }
+
+  const isCaptain = team.captainId === userId;
+  const hasTacticalRole = team.members.some(
+    (m) =>
+      m.role === TeamMemberRole.CAPTAIN ||
+      m.role === TeamMemberRole.CO_CAPTAIN ||
+      m.role === TeamMemberRole.COACH
+  );
+
+  if (!isCaptain && !hasTacticalRole) {
+    throw new Error(
+      "Apenas o capitão, co-capitão ou técnico ativo pode alterar a escalação tática."
+    );
+  }
+
+  return team;
+}
+
+/**
  * Garante as regras de elegibilidade de elenco por modalidade e campeonato:
  * 1) Um atleta (CAPTAIN, CO_CAPTAIN ou MEMBER) só pode integrar 1 equipe ativa por modalidade.
  * 2) Um técnico (COACH) pode atuar em várias equipes da modalidade, desde que seja atleta em no máximo 1.

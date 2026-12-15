@@ -11,9 +11,11 @@ const ALLOWED_BUCKETS = new Set([
   "feed-posts",
   "championship-banners",
   "verification-docs",
+  "federation-docs",
+  "badges",
 ]);
 
-const PRIVATE_BUCKETS = new Set(["verification-docs"]);
+const PRIVATE_BUCKETS = new Set(["verification-docs", "federation-docs"]);
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",

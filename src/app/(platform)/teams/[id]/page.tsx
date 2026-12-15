@@ -16,6 +16,7 @@ import {
 } from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
+import { calculatePlayerOverall } from "@/services/overall.service";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,9 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
           select: {
             id: true,
             name: true,
+            slug: true,
+            teamSizeMin: true,
+            scoringType: true,
           },
         },
         members: {
@@ -57,6 +61,9 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
                 fullName: true,
                 username: true,
                 avatarUrl: true,
+                isFederated: true,
+                federationName: true,
+                federationCode: true,
               },
             },
           },
@@ -148,7 +155,11 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
     notFound();
   }
 
-  const [managedTeamsRaw, localVenuesRaw] = await Promise.all([
+  const activeUserIds = team.members
+    .filter((m) => m.status === TeamMemberStatus.ACTIVE)
+    .map((m) => m.userId);
+
+  const [managedTeamsRaw, localVenuesRaw, sportProfilesRaw] = await Promise.all([
     prisma.team.findMany({
       where: {
         id: { not: team.id },
@@ -190,7 +201,19 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
       orderBy: [{ isVerified: "desc" }, { name: "asc" }],
       take: 30,
     }),
+    activeUserIds.length > 0
+      ? prisma.playerSportProfile.findMany({
+          where: {
+            sportId: team.sportId,
+            userId: { in: activeUserIds },
+          },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const sportProfileByUserId = new Map(
+    sportProfilesRaw.map((sp) => [sp.userId, sp])
+  );
 
   const activeRecords = team.members
     .filter((m) => m.status === TeamMemberStatus.ACTIVE)
@@ -204,20 +227,49 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
     (m) => m.status === TeamMemberStatus.PENDING_INVITE
   );
 
-  const members: TeamMemberItem[] = activeRecords.map((member) => ({
-    id: member.id,
-    userId: member.userId,
-    role: member.role,
-    position: member.position,
-    jerseyNumber: member.jerseyNumber,
-    joinedAt: member.joinedAt.toISOString(),
-    user: {
-      id: member.user.id,
-      fullName: member.user.fullName,
-      username: member.user.username,
-      avatarUrl: member.user.avatarUrl,
-    },
-  }));
+  const members: TeamMemberItem[] = activeRecords.map((member) => {
+    const sp = sportProfileByUserId.get(member.userId);
+    const calc = calculatePlayerOverall(
+      sp
+        ? {
+            matchesPlayed: sp.matchesPlayed,
+            wins: sp.wins,
+            draws: sp.draws,
+            goalsOrPoints: sp.goalsOrPoints,
+            assists: sp.assists,
+            savesOrBlocks: sp.savesOrBlocks,
+            mvpCount: sp.mvpCount,
+            titlesWon: sp.titlesWon,
+            ratingPoints: sp.ratingPoints,
+            isFederated: member.user.isFederated,
+          }
+        : { isFederated: member.user.isFederated },
+      team.sport.scoringType
+    );
+
+    return {
+      id: member.id,
+      userId: member.userId,
+      role: member.role,
+      position: member.position ?? sp?.position ?? null,
+      jerseyNumber: member.jerseyNumber,
+      isStarter: member.isStarter,
+      lineupSlot: member.lineupSlot,
+      joinedAt: member.joinedAt.toISOString(),
+      overall: calc.overall,
+      tier: calc.tier,
+      attributes: calc.attributes,
+      user: {
+        id: member.user.id,
+        fullName: member.user.fullName,
+        username: member.user.username,
+        avatarUrl: member.user.avatarUrl,
+        isFederated: member.user.isFederated,
+        federationName: member.user.federationName,
+        federationCode: member.user.federationCode,
+      },
+    };
+  });
 
   const pendingInvites: TeamPendingInviteItem[] = pendingInviteRecords.map(
     (invite) => ({
@@ -333,9 +385,13 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
     ratingPoints: team.ratingPoints,
     isUniversityAthletic: team.isUniversityAthletic,
     universityName: team.universityName,
+    formation: team.formation,
     sport: {
       id: team.sport.id,
       name: team.sport.name,
+      slug: team.sport.slug,
+      teamSizeMin: team.sport.teamSizeMin,
+      scoringType: team.sport.scoringType,
     },
     members,
     pendingInvites,
@@ -353,6 +409,12 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
           m.role === TeamMemberRole.CO_CAPTAIN)
     );
 
+  const canManageLineup =
+    isCaptain ||
+    activeRecords.some(
+      (m) => m.userId === user.id && m.role === TeamMemberRole.COACH
+    );
+
   const viewerPendingMembershipId =
     pendingInviteRecords.find((invite) => invite.userId === user.id)?.id ?? null;
 
@@ -361,6 +423,7 @@ export default async function TeamDetailPage({ params }: TeamDetailPageProps) {
       team={teamData}
       currentUserId={user.id}
       isCaptain={isCaptain}
+      canManageLineup={canManageLineup}
       isMember={isMember}
       viewerPendingMembershipId={viewerPendingMembershipId}
       viewerEligibleTeams={viewerEligibleTeams}

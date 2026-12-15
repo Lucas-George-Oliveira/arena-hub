@@ -137,6 +137,47 @@ export const deleteTeamSchema = z.object({
   teamId: z.string().trim().min(1, "Identificador da equipe obrigatório."),
 });
 
+export const updateTeamLineupSchema = z
+  .object({
+    teamId: z.string().trim().min(1, "Identificador da equipe obrigatório."),
+    formation: z
+      .string()
+      .trim()
+      .min(2, "Selecione um esquema tático válido.")
+      .max(20),
+    starters: z
+      .array(
+        z.object({
+          memberId: z.string().trim().min(1),
+          lineupSlot: z.number().int().min(0).max(20),
+        })
+      )
+      .max(15)
+      .default([]),
+  })
+  .superRefine((data, ctx) => {
+    const memberSet = new Set<string>();
+    const slotSet = new Set<number>();
+    for (const item of data.starters) {
+      if (memberSet.has(item.memberId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["starters"],
+          message: "Um mesmo atleta não pode ocupar dois slots na prancheta.",
+        });
+      }
+      if (slotSet.has(item.lineupSlot)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["starters"],
+          message: "Dois atletas não podem ocupar o mesmo slot tático.",
+        });
+      }
+      memberSet.add(item.memberId);
+      slotSet.add(item.lineupSlot);
+    }
+  });
+
 export const respondTeamMembershipSchema = z.object({
   membershipId: z.string().trim().min(1, "Identificador do vínculo obrigatório."),
   decision: z.enum(["ACCEPT", "DECLINE"]),
@@ -270,6 +311,7 @@ export type RespondTeamMembershipInput = z.infer<
 >;
 export type UpdateTeamMemberInput = z.infer<typeof updateTeamMemberSchema>;
 export type DeleteTeamInput = z.infer<typeof deleteTeamSchema>;
+export type UpdateTeamLineupInput = z.infer<typeof updateTeamLineupSchema>;
 export type CreateFriendlyChallengeInput = z.infer<
   typeof createFriendlyChallengeSchema
 >;

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   manageUserRoleAction,
+  submitFederationVerificationAction,
   updateProfileAction,
   upsertPlayerSportProfileAction,
 } from "@/actions/profile.actions";
@@ -126,6 +127,9 @@ export interface ProfileDetailData {
   role: string;
   roles: string[];
   isVerifiedOrganizer?: boolean;
+  isFederated?: boolean;
+  federationName?: string | null;
+  federationCode?: string | null;
   organizerRatingAvg?: number;
   organizerRatingCount?: number;
   totals: {
@@ -157,6 +161,16 @@ export interface ProfileVerificationItem {
   createdAt: string;
 }
 
+export interface ProfileFederationVerificationItem {
+  id: string;
+  federationName: string;
+  federationCode: string;
+  sportName: string | null;
+  status: string;
+  rejectionReason: string | null;
+  createdAt: string;
+}
+
 interface ProfileDetailClientProps {
   profile: ProfileDetailData;
   isOwnProfile: boolean;
@@ -168,6 +182,7 @@ interface ProfileDetailClientProps {
   organizerReviews?: EntityReviewItem[];
   myOrganizerReview?: { rating: number; comment: string };
   verificationRequests?: ProfileVerificationItem[];
+  federationRequests?: ProfileFederationVerificationItem[];
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -202,6 +217,7 @@ export function ProfileDetailClient({
   organizerReviews = [],
   myOrganizerReview,
   verificationRequests = [],
+  federationRequests = [],
 }: ProfileDetailClientProps) {
   const router = useRouter();
   const [relationState, setRelationState] =
@@ -210,6 +226,15 @@ export function ProfileDetailClient({
     friendshipId
   );
   const [isUpdatingFriend, setIsUpdatingFriend] = useState(false);
+
+  // Verificação de Atleta Federado
+  const [showFederationForm, setShowFederationForm] = useState(false);
+  const [fedName, setFedName] = useState("");
+  const [fedCode, setFedCode] = useState("");
+  const [fedSportId, setFedSportId] = useState(allSports[0]?.id ?? "");
+  const [fedDocPath, setFedDocPath] = useState("");
+  const [isUploadingFedDoc, setIsUploadingFedDoc] = useState(false);
+  const [isSubmittingFed, setIsSubmittingFed] = useState(false);
 
   // Credenciamento burocrático (Organizador / Arena)
   const [showVerificationForm, setShowVerificationForm] = useState(false);
@@ -401,6 +426,62 @@ export function ProfileDetailClient({
     }
   }
 
+  async function handleUploadFederationDoc(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setErrorMessage(null);
+    setIsUploadingFedDoc(true);
+    try {
+      const uploaded = await uploadPublicImage({
+        bucket: "federation-docs",
+        folder: profile.id,
+        file,
+      });
+      setFedDocPath(uploaded.path);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar a foto da carteirinha."
+      );
+    } finally {
+      setIsUploadingFedDoc(false);
+    }
+  }
+
+  async function handleSubmitFederation(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsSubmittingFed(true);
+    try {
+      const res = await submitFederationVerificationAction({
+        federationName: fedName,
+        federationCode: fedCode,
+        sportId: fedSportId || null,
+        documentUrl: fedDocPath,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setShowFederationForm(false);
+      setFedName("");
+      setFedCode("");
+      setFedDocPath("");
+      setSuccessMessage(
+        "Solicitação de Atleta Federado enviada! Acompanhe a aprovação administrativa abaixo."
+      );
+      router.refresh();
+    } finally {
+      setIsSubmittingFed(false);
+    }
+  }
+
   async function handleSaveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
@@ -561,6 +642,14 @@ export function ProfileDetailClient({
                   <Badge className="gap-1 bg-emerald-600 text-[11px] text-white">
                     <ShieldCheck className="h-3 w-3" />
                     Organizador Verificado
+                  </Badge>
+                )}
+                {profile.isFederated && (
+                  <Badge className="gap-1 bg-[#7C66DC] text-[11px] text-white">
+                    <Award className="h-3 w-3" />
+                    Atleta Federado
+                    {profile.federationName ? ` • ${profile.federationName}` : ""}
+                    {profile.federationCode ? ` (${profile.federationCode})` : ""}
                   </Badge>
                 )}
                 {(profile.organizerRatingCount ?? 0) > 0 && (
@@ -964,6 +1053,176 @@ export function ProfileDetailClient({
                 ))}
               </div>
             )}
+
+            {/* Verificação de Atleta Federado */}
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-foreground">
+                    Verificação de Atleta Federado
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {profile.isFederated
+                      ? `Perfil federado ativo: ${profile.federationName ?? "Federação"} (${profile.federationCode ?? "ID verificado"})`
+                      : "Envie sua carteirinha ou registro oficial para receber o selo e a badge exclusiva nos cards FIFA."}
+                  </p>
+                </div>
+
+                {!profile.isFederated && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={showFederationForm ? "secondary" : "outline"}
+                    onClick={() => setShowFederationForm((prev) => !prev)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Award className="h-3.5 w-3.5 text-primary" />
+                    {showFederationForm
+                      ? "Fechar Formulário"
+                      : "Solicitar Verificação de Atleta Federado"}
+                  </Button>
+                )}
+              </div>
+
+              {federationRequests.length > 0 && (
+                <div className="space-y-2">
+                  {federationRequests.map((fr) => (
+                    <div
+                      key={fr.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-2.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold">
+                          {fr.federationName} • ID {fr.federationCode}
+                        </span>
+                        {fr.sportName ? ` (${fr.sportName})` : ""}
+                        {fr.rejectionReason && (
+                          <p className="mt-0.5 text-destructive">
+                            Motivo: {fr.rejectionReason}
+                          </p>
+                        )}
+                      </div>
+                      <Badge
+                        variant={
+                          fr.status === "APPROVED"
+                            ? "default"
+                            : fr.status === "REJECTED"
+                              ? "destructive"
+                              : "secondary"
+                        }
+                        className="text-[10px]"
+                      >
+                        {fr.status === "APPROVED"
+                          ? "Aprovado"
+                          : fr.status === "REJECTED"
+                            ? "Recusado"
+                            : "Em análise"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showFederationForm && !profile.isFederated && (
+                <form
+                  onSubmit={handleSubmitFederation}
+                  className="space-y-3 rounded-lg border border-primary/30 bg-muted/20 p-4"
+                >
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Entidade / Federação *</Label>
+                      <Input
+                        placeholder="Ex.: FGFS, CBF, CBV, FPF"
+                        value={fedName}
+                        onChange={(e) => setFedName(e.target.value)}
+                        required
+                        disabled={isSubmittingFed}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        Número de Registro / ID *
+                      </Label>
+                      <Input
+                        placeholder="Ex.: 123456-TO"
+                        value={fedCode}
+                        onChange={(e) => setFedCode(e.target.value)}
+                        required
+                        disabled={isSubmittingFed}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Modalidade Principal</Label>
+                      <select
+                        value={fedSportId}
+                        onChange={(e) => setFedSportId(e.target.value)}
+                        disabled={isSubmittingFed}
+                        className="flex h-9 w-full rounded-md border border-border bg-input px-3 py-1 text-sm"
+                      >
+                        <option value="">Geral / Não especificada</option>
+                        {allSports.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">
+                      Foto da Carteirinha ou Comprovante da Federação (Envio
+                      Privado) *
+                    </Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Label
+                        htmlFor="fedDocUpload"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                      >
+                        {isUploadingFedDoc ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {fedDocPath
+                            ? "Carteirinha Anexada (Trocar)"
+                            : "Selecionar Imagem (JPG/PNG/WEBP)"}
+                        </span>
+                      </Label>
+                      {fedDocPath && (
+                        <Badge variant="outline" className="text-[10px]">
+                          Arquivo carregado com segurança
+                        </Badge>
+                      )}
+                      <input
+                        id="fedDocUpload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleUploadFederationDoc}
+                        className="sr-only"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={
+                        isSubmittingFed || isUploadingFedDoc || !fedDocPath
+                      }
+                      className="gap-1.5 text-xs"
+                    >
+                      {isSubmittingFed && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Enviar Solicitação de Federado
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
 
             {showVerificationForm && (
               <form

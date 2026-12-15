@@ -189,6 +189,24 @@ export const localRankingsQuerySchema = z.object({
   limit: z.number().int().min(1).max(50).default(20),
 });
 
+export const submitFederationVerificationSchema = z.object({
+  federationName: z
+    .string()
+    .trim()
+    .min(2, "Informe o nome ou sigla da entidade/federação (ex.: FGFS, CBF, CBV).")
+    .max(80, "Nome da federação muito longo."),
+  federationCode: z
+    .string()
+    .trim()
+    .min(2, "Informe o número de registro ou ID na federação.")
+    .max(50, "Código de registro muito longo."),
+  sportId: z.string().trim().optional().nullable(),
+  documentUrl: z
+    .string()
+    .trim()
+    .min(3, "Envie uma foto da carteirinha ou comprovante da federação."),
+});
+
 export type CompleteOnboardingInput = z.infer<typeof completeOnboardingSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type UpsertPlayerSportProfileInput = z.infer<
@@ -196,3 +214,6 @@ export type UpsertPlayerSportProfileInput = z.infer<
 >;
 export type ManageUserRoleInput = z.infer<typeof manageUserRoleSchema>;
 export type LocalRankingsQueryInput = z.infer<typeof localRankingsQuerySchema>;
+export type SubmitFederationVerificationInput = z.infer<
+  typeof submitFederationVerificationSchema
+>;

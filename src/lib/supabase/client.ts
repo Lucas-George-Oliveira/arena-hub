@@ -7,7 +7,9 @@ export type StorageBucket =
   | "venue-photos"
   | "feed-posts"
   | "championship-banners"
-  | "verification-docs";
+  | "verification-docs"
+  | "federation-docs"
+  | "badges";
 
 const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",

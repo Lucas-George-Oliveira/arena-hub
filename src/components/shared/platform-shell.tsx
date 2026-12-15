@@ -310,15 +310,26 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                 setMobileQuickOpen(false);
                 setMobileMenuOpen((prev) => !prev);
               }}
-              className="min-h-[44px] min-w-[44px] lg:hidden"
+              className="relative min-h-[44px] min-w-[44px] lg:hidden"
               aria-label="Abrir menu de navegação"
               aria-expanded={mobileMenuOpen}
             >
-              {mobileMenuOpen ? (
-                <X className="h-5 w-5" />
-              ) : (
-                <Menu className="h-5 w-5" />
-              )}
+              <Menu
+                className={cn(
+                  "h-5 w-5 transition-all duration-200 motion-reduce:transition-none",
+                  mobileMenuOpen
+                    ? "rotate-90 scale-75 opacity-0"
+                    : "rotate-0 scale-100 opacity-100"
+                )}
+              />
+              <X
+                className={cn(
+                  "absolute h-5 w-5 transition-all duration-200 motion-reduce:transition-none",
+                  mobileMenuOpen
+                    ? "rotate-0 scale-100 opacity-100"
+                    : "-rotate-90 scale-75 opacity-0"
+                )}
+              />
             </Button>
 
             <Link href="/feed" className="shrink-0">
@@ -382,7 +393,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                 </Button>
 
                 {mobileQuickOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-2 shadow-xl">
+                  <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-2 shadow-xl animate-in fade-in zoom-in-95 duration-150 motion-reduce:animate-none">
                     {canCreateChampionship && (
                       <Link
                         href="/championships/new"
@@ -451,19 +462,30 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
         </div>
       </header>
 
-      {/* Drawer Mobile 100dvh com Scroll Independente e Safe Area */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
+      {/* Drawer Mobile 100dvh com Transição Suave, Scroll Independente e Safe Area */}
+      <div
+        aria-hidden={!mobileMenuOpen}
+        inert={!mobileMenuOpen}
+        className={cn(
+          "fixed inset-0 z-50 transition-opacity duration-300 ease-out motion-reduce:transition-none lg:hidden",
+          mobileMenuOpen
+            ? "pointer-events-auto opacity-100"
+            : "pointer-events-none opacity-0"
+        )}
+      >
+        <div
+          className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
 
-          <aside
-            aria-label="Menu de navegação móvel"
-            className="relative flex h-[100dvh] w-[86vw] max-w-sm flex-col border-r border-border bg-card shadow-2xl"
-          >
+        <aside
+          aria-label="Menu de navegação móvel"
+          className={cn(
+            "relative flex h-[100dvh] w-[86vw] max-w-sm flex-col border-r border-border bg-card shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none",
+            mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          )}
+        >
             {/* Topo fixo do Drawer */}
             <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3.5">
               <Link
@@ -557,8 +579,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               </div>
             </div>
           </aside>
-        </div>
-      )}
+      </div>
 
       <div className="mx-auto flex max-w-7xl">
         {/* Sidebar Fixa no Desktop */}
