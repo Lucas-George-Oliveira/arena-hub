@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AlertCircle, Loader2, Lock, Mail, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +25,6 @@ function sanitizeRedirectPath(rawRedirect: string | null): string {
 }
 
 function LoginFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const redirectTo = sanitizeRedirectPath(searchParams.get("redirectTo"));
@@ -69,8 +68,8 @@ function LoginFormContent() {
         data.user?.user_metadata?.onboardingCompleted
       );
 
-      router.push(onboardingCompleted ? redirectTo : "/onboarding");
-      router.refresh();
+      const targetPath = onboardingCompleted ? redirectTo : "/onboarding";
+      window.location.assign(targetPath);
     } catch {
       setErrorMessage(
         "Não foi possível conectar ao servidor de autenticação. Tente novamente."
