@@ -35,6 +35,11 @@ import {
   getStatesByRegions,
   type RegionCode,
 } from "@/lib/geo/brazil-locations";
+import {
+  getAllowedTiebreakersForSport,
+  parseSportStatSchema,
+  type SportScoringType,
+} from "@/lib/sports/sport-schema";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import {
   CHAMPIONSHIP_FORMATS,
@@ -45,6 +50,12 @@ import { BRAZILIAN_STATES } from "@/validations/profile.schema";
 interface SportOption {
   id: string;
   name: string;
+  scoringType: SportScoringType;
+  pointsWin: number;
+  pointsDraw: number;
+  pointsLoss: number;
+  defaultTiebreakers: unknown;
+  statSchema: unknown;
 }
 
 interface VenueOption {
@@ -152,6 +163,27 @@ const DEFAULT_TIEBREAKERS: TiebreakerCriterion[] = [
   "YELLOW_CARDS",
 ];
 
+function resolveSportTiebreakers(sport?: SportOption): TiebreakerCriterion[] {
+  if (!sport) return DEFAULT_TIEBREAKERS;
+  const parsed = parseSportStatSchema(sport.statSchema, sport.scoringType);
+  const allowed = getAllowedTiebreakersForSport({
+    scoringType: sport.scoringType,
+    hasCards: parsed.hasCards,
+  });
+
+  const rawDefaults = Array.isArray(sport.defaultTiebreakers)
+    ? sport.defaultTiebreakers.filter(
+        (item): item is TiebreakerCriterion =>
+          typeof item === "string" &&
+          allowed.includes(item as TiebreakerCriterion)
+      )
+    : [];
+
+  if (rawDefaults.length === 0) return allowed;
+  const missing = allowed.filter((item) => !rawDefaults.includes(item));
+  return [...rawDefaults, ...missing];
+}
+
 function toDateTimeLocalInput(daysFromNow: number): string {
   const date = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
   date.setHours(19, 0, 0, 0);
@@ -176,7 +208,8 @@ export function CreateChampionshipForm({
     : "GO";
 
   const [name, setName] = useState("");
-  const [sportId, setSportId] = useState(sports[0]?.id ?? "");
+  const initialSport = sports[0];
+  const [sportId, setSportId] = useState(initialSport?.id ?? "");
   const [venueId, setVenueId] = useState("");
   const [city, setCity] = useState(defaultCity);
   const [state, setState] = useState(initialUf);
@@ -203,11 +236,12 @@ export function CreateChampionshipForm({
   );
   const [startDate, setStartDate] = useState(() => toDateTimeLocalInput(10));
   const [endDate, setEndDate] = useState("");
-  const [pointsWin, setPointsWin] = useState(3);
-  const [pointsDraw, setPointsDraw] = useState(1);
-  const [pointsLoss, setPointsLoss] = useState(0);
-  const [tiebreakerOrder, setTiebreakerOrder] =
-    useState<TiebreakerCriterion[]>(DEFAULT_TIEBREAKERS);
+  const [pointsWin, setPointsWin] = useState(initialSport?.pointsWin ?? 3);
+  const [pointsDraw, setPointsDraw] = useState(initialSport?.pointsDraw ?? 1);
+  const [pointsLoss, setPointsLoss] = useState(initialSport?.pointsLoss ?? 0);
+  const [tiebreakerOrder, setTiebreakerOrder] = useState<TiebreakerCriterion[]>(
+    () => resolveSportTiebreakers(initialSport)
+  );
   const [description, setDescription] = useState("");
   const [rulesText, setRulesText] = useState("");
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
@@ -216,6 +250,18 @@ export function CreateChampionshipForm({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const selectedSport = sports.find((s) => s.id === sportId);
+
+  function handleSportChange(nextSportId: string) {
+    setSportId(nextSportId);
+    const nextSport = sports.find((s) => s.id === nextSportId);
+    if (!nextSport) return;
+    setPointsWin(nextSport.pointsWin);
+    setPointsDraw(nextSport.pointsDraw);
+    setPointsLoss(nextSport.pointsLoss);
+    setTiebreakerOrder(resolveSportTiebreakers(nextSport));
+  }
 
   function addTargetCity() {
     if (!extraCityState || !extraCityName) return;
@@ -422,7 +468,7 @@ export function CreateChampionshipForm({
               <select
                 id="sportId"
                 value={sportId}
-                onChange={(e) => setSportId(e.target.value)}
+                onChange={(e) => handleSportChange(e.target.value)}
                 required
                 disabled={isSubmitting}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
@@ -772,7 +818,14 @@ export function CreateChampionshipForm({
             </div>
 
             <div className="space-y-2">
-              <Label>Ordem dos Critérios de Desempate</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>Ordem dos Critérios de Desempate</Label>
+                {selectedSport && (
+                  <Badge variant="outline" className="text-[10px]">
+                    Modo: {selectedSport.scoringType === "SETS" ? "Sets" : selectedSport.scoringType === "POINTS" ? "Pontos" : "Gols"}
+                  </Badge>
+                )}
+              </div>
               <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
                 {tiebreakerOrder.map((criterion, index) => (
                   <div

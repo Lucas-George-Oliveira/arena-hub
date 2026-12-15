@@ -259,6 +259,9 @@ export default async function RankingsPage({
                       {org._count.organizedChamps === 1
                         ? "torneio"
                         : "torneios"}
+                      {org.organizerRatingCount > 0
+                        ? ` • ★ ${org.organizerRatingAvg.toFixed(1)}`
+                        : ""}
                     </span>
                   </Badge>
                 </Link>

@@ -152,15 +152,6 @@ export function OnboardingForm({
     setAdditionalRoles((prev) => prev.filter((item) => item !== role));
   }
 
-  function handleToggleAdditionalRole(role: SelfAssignableRole) {
-    if (role === primaryRole) return;
-    setAdditionalRoles((prev) =>
-      prev.includes(role)
-        ? prev.filter((item) => item !== role)
-        : [...prev, role]
-    );
-  }
-
   function handleToggleSport(sportId: string) {
     setSelectedSports((prev) => {
       if (prev[sportId]) {
@@ -427,28 +418,40 @@ export function OnboardingForm({
               {SELF_ASSIGNABLE_ROLES.map((roleKey) => {
                 const isSelected = primaryRole === roleKey;
                 const info = ROLE_DETAILS[roleKey];
+                const requiresVerification =
+                  roleKey === "ORGANIZER" || roleKey === "VENUE_OWNER";
 
                 return (
                   <button
                     key={roleKey}
                     type="button"
-                    onClick={() => handleSelectPrimaryRole(roleKey)}
-                    disabled={isSubmitting}
+                    onClick={() => {
+                      if (!requiresVerification) {
+                        handleSelectPrimaryRole(roleKey);
+                      }
+                    }}
+                    disabled={isSubmitting || requiresVerification}
                     className={`flex flex-col items-start rounded-lg border p-3.5 text-left transition-colors ${
-                      isSelected
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                        : "border-border hover:bg-muted/50"
+                      requiresVerification
+                        ? "cursor-not-allowed border-dashed bg-muted/30 opacity-80"
+                        : isSelected
+                          ? "border-primary bg-primary/5 ring-1 ring-primary"
+                          : "border-border hover:bg-muted/50"
                     }`}
                   >
-                    <div className="flex w-full items-center justify-between">
+                    <div className="flex w-full items-center justify-between gap-2">
                       <span className="font-semibold text-foreground">
                         {info.title}
                       </span>
-                      {isSelected && (
+                      {requiresVerification ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          Requer Credenciamento após cadastro
+                        </Badge>
+                      ) : isSelected ? (
                         <Badge variant="default" className="text-xs">
                           Perfil Principal
                         </Badge>
-                      )}
+                      ) : null}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {info.description}
@@ -458,34 +461,13 @@ export function OnboardingForm({
               })}
             </div>
 
-            <div className="space-y-2 rounded-lg bg-muted/40 p-3">
-              <p className="text-xs font-medium text-foreground">
-                Deseja habilitar também outras funções na mesma conta?
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {SELF_ASSIGNABLE_ROLES.filter((r) => r !== primaryRole).map(
-                  (extraRole) => {
-                    const checked = additionalRoles.includes(extraRole);
-                    return (
-                      <button
-                        key={extraRole}
-                        type="button"
-                        onClick={() => handleToggleAdditionalRole(extraRole)}
-                        disabled={isSubmitting}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                          checked
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-background text-foreground hover:bg-accent"
-                        }`}
-                      >
-                        {checked && <Check className="h-3 w-3" />}
-                        <span>{ROLE_DETAILS[extraRole].title}</span>
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            </div>
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
+              Por segurança dos participantes, novas contas iniciam como{" "}
+              <strong className="text-foreground">Atleta</strong>. Logo após
+              entrar na plataforma, acesse <strong>Meu Perfil</strong> para
+              enviar CPF/CNPJ e comprovante e solicitar credenciamento como
+              Organizador ou Proprietário de Arena.
+            </p>
           </section>
 
           {/* Seção 3: Modalidades Praticadas */}

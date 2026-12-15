@@ -34,13 +34,20 @@ export default async function ChampionshipDetailPage({
     where: { id },
     include: {
       sport: {
-        select: { id: true, name: true },
+        select: { id: true, name: true, scoringType: true },
       },
       venue: {
         select: { id: true, name: true, address: true },
       },
       organizer: {
-        select: { id: true, fullName: true, username: true },
+        select: {
+          id: true,
+          fullName: true,
+          username: true,
+          isVerifiedOrganizer: true,
+          organizerRatingAvg: true,
+          organizerRatingCount: true,
+        },
       },
       registrations: {
         include: {

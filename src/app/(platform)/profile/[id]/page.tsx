@@ -3,9 +3,14 @@ import {
   ProfileDetailClient,
   type ProfileDetailData,
 } from "@/components/shared/profile-detail-client";
-import { requireUser } from "@/lib/auth/rbac";
+import { hasRole, requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { getGamifiedAthleteProfile } from "@/services/gamification.service";
+import {
+  canUserSendMessageTo,
+  getRelationshipBetweenUsers,
+} from "@/services/social.service";
+import { ReviewTargetType, UserRole } from "@/generated/prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +24,51 @@ export default async function ProfileDetailPage({
   const currentUser = await requireUser({ mode: "redirect" });
   const { id } = await params;
 
-  const [profileData, allSports] = await Promise.all([
+  const isOwnProfile = currentUser.id === id;
+
+  const [
+    profileData,
+    allSports,
+    relationshipInfo,
+    messagePermission,
+    organizerReviews,
+    myVerificationRequests,
+  ] = await Promise.all([
     getGamifiedAthleteProfile(id),
     prisma.sport.findMany({
       where: { isActive: true },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    getRelationshipBetweenUsers(currentUser.id, id),
+    !isOwnProfile
+      ? canUserSendMessageTo(currentUser.id, id)
+      : Promise.resolve({ allowed: false }),
+    prisma.entityReview.findMany({
+      where: {
+        targetType: ReviewTargetType.ORGANIZER,
+        targetUserId: id,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      include: {
+        reviewer: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    }),
+    isOwnProfile
+      ? prisma.verificationRequest.findMany({
+          where: { userId: currentUser.id },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        })
+      : Promise.resolve([]),
   ]);
 
   if (!profileData) {
@@ -33,6 +76,12 @@ export default async function ProfileDetailPage({
   }
 
   const { user, totals } = profileData;
+  const isViewerAdmin = hasRole(currentUser, UserRole.ADMIN);
+  const canViewPrivateStats =
+    isOwnProfile ||
+    isViewerAdmin ||
+    user.showStatsPublicly ||
+    relationshipInfo.relationship === "FRIENDS";
 
   const serializedProfile: ProfileDetailData = {
     id: user.id,
@@ -44,6 +93,9 @@ export default async function ProfileDetailPage({
     state: user.state,
     role: user.role,
     roles: user.roles,
+    isVerifiedOrganizer: user.isVerifiedOrganizer,
+    organizerRatingAvg: user.organizerRatingAvg,
+    organizerRatingCount: user.organizerRatingCount,
     totals,
     sportProfiles: user.sportProfiles.map((sp) => ({
       id: sp.id,
@@ -77,6 +129,7 @@ export default async function ProfileDetailPage({
       jerseyNumber: tm.jerseyNumber,
       teamId: tm.team.id,
       teamName: tm.team.name,
+      teamRatingPoints: tm.team.ratingPoints,
       sportName: tm.team.sport.name,
     })),
     recentMatches: user.matchStats.map((ms) => ({
@@ -95,11 +148,37 @@ export default async function ProfileDetailPage({
     })),
   };
 
+  const myReview = organizerReviews.find((r) => r.reviewerId === currentUser.id);
+
   return (
     <ProfileDetailClient
       profile={serializedProfile}
-      isOwnProfile={currentUser.id === user.id}
+      isOwnProfile={isOwnProfile}
       allSports={allSports}
+      relationship={relationshipInfo.relationship}
+      friendshipId={relationshipInfo.friendshipId}
+      canSendMessage={messagePermission.allowed}
+      canViewStats={canViewPrivateStats}
+      organizerReviews={organizerReviews.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt.toISOString(),
+        reviewer: r.reviewer,
+      }))}
+      myOrganizerReview={
+        myReview
+          ? { rating: myReview.rating, comment: myReview.comment ?? "" }
+          : undefined
+      }
+      verificationRequests={myVerificationRequests.map((v) => ({
+        id: v.id,
+        type: v.type,
+        status: v.status,
+        legalName: v.legalName,
+        rejectionReason: v.rejectionReason,
+        createdAt: v.createdAt.toISOString(),
+      }))}
     />
   );
 }

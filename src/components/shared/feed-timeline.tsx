@@ -25,6 +25,7 @@ import {
   createFeedCommentAction,
   createFeedPostAction,
   deleteFeedCommentAction,
+  deleteFeedPostAction,
   getUnifiedFeedAction,
   toggleFeedLikeAction,
 } from "@/actions/venue.actions";
@@ -314,6 +315,7 @@ export function FeedTimeline({
   const [submittingCommentId, setSubmittingCommentId] = useState<string | null>(
     null
   );
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
 
   const isAdmin =
     currentUser.role === FEED_USER_ROLES.ADMIN ||
@@ -673,6 +675,29 @@ export function FeedTimeline({
           : post
       )
     );
+  }
+
+  async function handleDeletePost(postId: string) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Tem certeza que deseja excluir esta publicação?")
+    ) {
+      return;
+    }
+
+    setFeedError(null);
+    setDeletingPostId(postId);
+    try {
+      const result = await deleteFeedPostAction({ postId });
+      if (!result.success) {
+        setFeedError(result.error);
+        return;
+      }
+
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+    } finally {
+      setDeletingPostId(null);
+    }
   }
 
   return (
@@ -1098,6 +1123,22 @@ export function FeedTimeline({
                         <TypeIcon className="h-3 w-3" />
                         <span>{typeMeta.label}</span>
                       </Badge>
+
+                      {(post.author.id === currentUser.id || isAdmin) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePost(post.id)}
+                          disabled={deletingPostId === post.id}
+                          title="Excluir publicação"
+                          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                        >
+                          {deletingPostId === post.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
 

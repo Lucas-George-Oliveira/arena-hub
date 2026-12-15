@@ -5,8 +5,11 @@ import { ZodError } from "zod";
 import {
   ChampionshipScope,
   ChampionshipStatus,
+  EscrowStatus,
   FeedPostType,
   RegistrationStatus,
+  TransactionStatus,
+  TransactionType,
   UserRole,
   type Championship,
   type ChampionshipRegistration,
@@ -30,6 +33,7 @@ import {
   generateChampionshipSchedule,
   recordChampionshipMatchResult,
 } from "@/services/championship.service";
+import { assertTeamMembersNoChampionshipConflict } from "@/services/matchmaking.service";
 import {
   advanceToKnockoutStageSchema,
   createChampionshipSchema,
@@ -282,6 +286,42 @@ export async function updateChampionshipAction(
         },
       });
 
+      // Se o campeonato foi cancelado antes da conclusão, estorna custódias ativas e cancela inscrições
+      if (nextStatus === ChampionshipStatus.CANCELLED) {
+        await tx.paymentTransaction.updateMany({
+          where: {
+            championshipId: champ.id,
+            type: TransactionType.CHAMPIONSHIP_REGISTRATION,
+            status: TransactionStatus.PAID,
+            escrowStatus: EscrowStatus.HELD_IN_ESCROW,
+          },
+          data: {
+            status: TransactionStatus.REFUNDED,
+            escrowStatus: EscrowStatus.REFUNDED,
+            refundReason:
+              "Campeonato cancelado antes da conclusão — estorno automático previsto na política de custódia.",
+          },
+        });
+
+        await tx.championshipRegistration.updateMany({
+          where: {
+            championshipId: champ.id,
+            status: {
+              in: [
+                RegistrationStatus.APPROVED,
+                RegistrationStatus.PENDING_APPROVAL,
+                RegistrationStatus.PENDING_PAYMENT,
+              ],
+            },
+          },
+          data: {
+            status: RegistrationStatus.CANCELLED,
+            notes:
+              "Inscrição cancelada devido ao cancelamento do campeonato.",
+          },
+        });
+      }
+
       // Publica automaticamente no feed ao abrir inscrições de um rascunho pela primeira vez
       if (
         existing.status === ChampionshipStatus.DRAFT &&
@@ -385,6 +425,11 @@ export async function reviewChampionshipRegistrationAction(
       assertTeamChampionshipGeographicEligibility(
         registration.team,
         registration.championship
+      );
+
+      await assertTeamMembersNoChampionshipConflict(
+        registration.team.id,
+        registration.championshipId
       );
 
       const approvedCount = await prisma.championshipRegistration.count({

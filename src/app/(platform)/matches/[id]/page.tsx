@@ -15,6 +15,7 @@ import {
 } from "@/generated/prisma/client";
 import { hasRole, requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
+import { parseSportStatSchema } from "@/lib/sports/sport-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,12 @@ export default async function MatchDetailPage({
     where: { id },
     include: {
       sport: {
-        select: { id: true, name: true },
+        select: {
+          id: true,
+          name: true,
+          scoringType: true,
+          statSchema: true,
+        },
       },
       venue: {
         select: { id: true, name: true, address: true },
@@ -61,7 +67,10 @@ export default async function MatchDetailPage({
           state: true,
           captainId: true,
           members: {
-            where: { status: TeamMemberStatus.ACTIVE },
+            where: {
+              status: TeamMemberStatus.ACTIVE,
+              role: { not: TeamMemberRole.COACH },
+            },
             include: {
               user: {
                 select: {
@@ -85,7 +94,10 @@ export default async function MatchDetailPage({
           state: true,
           captainId: true,
           members: {
-            where: { status: TeamMemberStatus.ACTIVE },
+            where: {
+              status: TeamMemberStatus.ACTIVE,
+              role: { not: TeamMemberRole.COACH },
+            },
             include: {
               user: {
                 select: {
@@ -259,7 +271,15 @@ export default async function MatchDetailPage({
     scoresheetNotes: match.scoresheetNotes,
     challengeNotes: match.friendlyChallenge?.notes ?? null,
     verifiedByOrganizer: match.verifiedByOrganizer,
-    sport: match.sport,
+    sport: {
+      id: match.sport.id,
+      name: match.sport.name,
+      scoringType: match.sport.scoringType,
+      statSchema: parseSportStatSchema(
+        match.sport.statSchema,
+        match.sport.scoringType
+      ),
+    },
     venue: match.venue,
     championship: match.championship
       ? {

@@ -1,9 +1,11 @@
 import {
+  ChampionshipStatus,
   FeedPostType,
   FriendlyStatus,
   MatchStatus,
   MatchType,
   Prisma,
+  RegistrationStatus,
   SkillLevel,
   TeamMemberRole,
   TeamMemberStatus,
@@ -101,6 +103,163 @@ export async function assertTeamManager(
 }
 
 /**
+ * Garante as regras de elegibilidade de elenco por modalidade e campeonato:
+ * 1) Um atleta (CAPTAIN, CO_CAPTAIN ou MEMBER) só pode integrar 1 equipe ativa por modalidade.
+ * 2) Um técnico (COACH) pode atuar em várias equipes da modalidade, desde que seja atleta em no máximo 1.
+ * 3) Nenhum usuário (seja atleta ou técnico) pode participar de mais de uma equipe no mesmo campeonato.
+ */
+export async function assertUserCanJoinTeamInSportAndChampionships(params: {
+  userId: string;
+  teamId?: string;
+  sportId: string;
+  role: TeamMemberRole;
+  db?: DbClient;
+}) {
+  const { userId, teamId, sportId, role, db = prisma } = params;
+
+  if (role !== TeamMemberRole.COACH) {
+    const existingPlayerMembership = await db.teamMember.findFirst({
+      where: {
+        userId,
+        status: TeamMemberStatus.ACTIVE,
+        role: { not: TeamMemberRole.COACH },
+        ...(teamId ? { teamId: { not: teamId } } : {}),
+        team: {
+          sportId,
+        },
+      },
+      include: {
+        team: { select: { name: true } },
+      },
+    });
+
+    if (existingPlayerMembership) {
+      throw new Error(
+        `Limite por modalidade: você/o atleta já participa da equipe "${existingPlayerMembership.team.name}" como jogador nesta modalidade. Apenas técnicos podem atuar em mais de uma equipe.`
+      );
+    }
+  }
+
+  if (teamId) {
+    const teamActiveRegistrations = await db.championshipRegistration.findMany({
+      where: {
+        teamId,
+        status: {
+          in: [
+            RegistrationStatus.APPROVED,
+            RegistrationStatus.PENDING_APPROVAL,
+            RegistrationStatus.PENDING_PAYMENT,
+          ],
+        },
+        championship: {
+          status: {
+            in: [
+              ChampionshipStatus.OPEN_REGISTRATION,
+              ChampionshipStatus.IN_PROGRESS,
+            ],
+          },
+        },
+      },
+      select: {
+        championshipId: true,
+        championship: { select: { name: true } },
+      },
+    });
+
+    if (teamActiveRegistrations.length > 0) {
+      const champIds = teamActiveRegistrations.map((r) => r.championshipId);
+      const conflictMembership = await db.teamMember.findFirst({
+        where: {
+          userId,
+          status: TeamMemberStatus.ACTIVE,
+          teamId: { not: teamId },
+          team: {
+            champRegistrations: {
+              some: {
+                championshipId: { in: champIds },
+                status: {
+                  in: [
+                    RegistrationStatus.APPROVED,
+                    RegistrationStatus.PENDING_APPROVAL,
+                    RegistrationStatus.PENDING_PAYMENT,
+                  ],
+                },
+              },
+            },
+          },
+        },
+        include: {
+          team: { select: { name: true } },
+        },
+      });
+
+      if (conflictMembership) {
+        throw new Error(
+          `Conflito de campeonato: este usuário já participa da equipe "${conflictMembership.team.name}" no mesmo campeonato ativo (não é permitido atuar por duas equipes no mesmo torneio, nem como técnico).`
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Impede que uma equipe seja inscrita ou aprovada em um campeonato se qualquer
+ * membro ativo (jogador ou técnico) já integrar outra equipe participante do torneio.
+ */
+export async function assertTeamMembersNoChampionshipConflict(
+  teamId: string,
+  championshipId: string,
+  db: DbClient = prisma
+) {
+  const activeMembers = await db.teamMember.findMany({
+    where: {
+      teamId,
+      status: TeamMemberStatus.ACTIVE,
+    },
+    select: {
+      userId: true,
+      user: { select: { fullName: true } },
+    },
+  });
+
+  if (activeMembers.length === 0) return;
+
+  const memberIds = activeMembers.map((m) => m.userId);
+
+  const conflictingMembership = await db.teamMember.findFirst({
+    where: {
+      userId: { in: memberIds },
+      status: TeamMemberStatus.ACTIVE,
+      teamId: { not: teamId },
+      team: {
+        champRegistrations: {
+          some: {
+            championshipId,
+            status: {
+              in: [
+                RegistrationStatus.APPROVED,
+                RegistrationStatus.PENDING_APPROVAL,
+                RegistrationStatus.PENDING_PAYMENT,
+              ],
+            },
+          },
+        },
+      },
+    },
+    include: {
+      user: { select: { fullName: true } },
+      team: { select: { name: true } },
+    },
+  });
+
+  if (conflictingMembership) {
+    throw new Error(
+      `Conflito de elenco no campeonato: ${conflictingMembership.user.fullName} já participa da equipe "${conflictingMembership.team.name}" neste mesmo campeonato (jogador ou técnico não pode atuar por duas equipes no mesmo torneio).`
+    );
+  }
+}
+
+/**
  * Cria uma equipe ou atlética universitária, vincula o criador como capitão ativo
  * e garante o perfil esportivo dele na modalidade.
  */
@@ -139,6 +298,12 @@ export async function createTeamWithCaptain(params: {
   if (!sport) {
     throw new Error("Modalidade esportiva não encontrada ou inativa.");
   }
+
+  await assertUserCanJoinTeamInSportAndChampionships({
+    userId: captainId,
+    sportId: sport.id,
+    role: TeamMemberRole.CAPTAIN,
+  });
 
   return prisma.$transaction(async (tx) => {
     const slug = await generateUniqueTeamSlug(name, tx);

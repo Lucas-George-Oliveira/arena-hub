@@ -34,7 +34,66 @@ enum ScoringType {
 enum TeamMemberRole {
   CAPTAIN
   CO_CAPTAIN
+  COACH
   MEMBER
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  BLOCKED
+}
+
+enum EscrowStatus {
+  NONE
+  HELD_IN_ESCROW
+  RELEASED
+  DISPUTED
+  REFUNDED
+}
+
+enum SupportCategory {
+  PAYMENT_DISPUTE
+  CHAMPIONSHIP_ISSUE
+  ABUSE_REPORT
+  VERIFICATION
+  TECHNICAL
+  LGPD_REQUEST
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum VerificationType {
+  ORGANIZER
+  VENUE_OWNER
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReviewTargetType {
+  ORGANIZER
+  VENUE
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  FRIENDS_ONLY
+}
+
+enum MessagePermission {
+  EVERYONE
+  FRIENDS_ONLY
 }
 
 enum TeamMemberStatus {
@@ -160,11 +219,18 @@ model User {
   bio       String?    @db.Text
   city      String
   state     String     @db.VarChar(2)
-  role      UserRole   @default(PLAYER)
-  roles     UserRole[] @default([PLAYER])
-  isBanned  Boolean    @default(false)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  role                 UserRole           @default(PLAYER)
+  roles                UserRole[]         @default([PLAYER])
+  isBanned             Boolean            @default(false)
+  isVerifiedOrganizer  Boolean            @default(false)
+  organizerRatingAvg   Float              @default(0)
+  organizerRatingCount Int                @default(0)
+  profileVisibility    ProfileVisibility  @default(PUBLIC)
+  allowMessagesFrom    MessagePermission  @default(EVERYONE)
+  showStatsPublicly    Boolean            @default(true)
+  acceptedTermsAt      DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   // Relações Esportivas e Equipes
   sportProfiles     PlayerSportProfile[]
@@ -184,9 +250,17 @@ model User {
   payoutsReceived   PaymentTransaction[]       @relation("TransactionRecipient")
 
   // Relações Sociais
-  feedPosts         FeedPost[]
-  feedLikes         FeedLike[]
-  feedComments      FeedComment[]
+  feedPosts                FeedPost[]
+  feedLikes                FeedLike[]
+  feedComments             FeedComment[]
+  sentFriendRequests     Friendship[]          @relation("FriendshipRequester")
+  receivedFriendRequests Friendship[]          @relation("FriendshipAddressee")
+  sentMessages             DirectMessage[]       @relation("MessageSender")
+  receivedMessages         DirectMessage[]       @relation("MessageReceiver")
+  supportTickets           SupportTicket[]       @relation("TicketAuthor")
+  verificationRequests     VerificationRequest[] @relation("VerificationRequester")
+  reviewsWritten           EntityReview[]        @relation("ReviewAuthor")
+  organizerReviewsReceived EntityReview[]        @relation("ReviewTargetUser")
 
   @@index([city, state])
   @@index([role])
@@ -341,6 +415,8 @@ model Venue {
   isVerified      Boolean   @default(false)
   isBoosted       Boolean   @default(false)
   boostedUntil    DateTime?
+  ratingAvg       Float     @default(0)
+  ratingCount     Int       @default(0)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -351,6 +427,7 @@ model Venue {
   championships      Championship[]
   boostCampaigns     BoostCampaign[]
   feedPosts          FeedPost[]
+  reviews            EntityReview[]      @relation("ReviewTargetVenue")
 
   @@index([city, state, isBoosted(sort: Desc)])
   @@map("venues")
@@ -514,9 +591,11 @@ model Championship {
   registrations  ChampionshipRegistration[]
   standings      ChampionshipStanding[]
   matches        Match[]
-  userBadges     UserBadge[]
-  boostCampaigns BoostCampaign[]
-  feedPosts      FeedPost[]
+  userBadges          UserBadge[]
+  boostCampaigns      BoostCampaign[]
+  feedPosts           FeedPost[]
+  paymentTransactions PaymentTransaction[]
+  reviews             EntityReview[]
 
   @@index([city, state, sportId, status, isBoosted(sort: Desc)])
   @@map("championships")
@@ -731,8 +810,10 @@ model PaymentTransaction {
   id               String            @id @default(cuid())
   payerId          String            @db.Uuid
   recipientUserId  String?           @db.Uuid // Organizador que recebe o repasse líquido da inscrição
+  championshipId   String?
   type             TransactionType
   status           TransactionStatus @default(PENDING)
+  escrowStatus     EscrowStatus      @default(NONE)
   provider         String            // Ex: "mock", "asaas", "mercadopago", "stripe"
   providerTxId     String?           @unique
   grossAmountCents Int
@@ -743,15 +824,126 @@ model PaymentTransaction {
   pixCopyPaste     String?           @db.Text
   metadata         Json?
   paidAt           DateTime?
+  releasedAt       DateTime?
+  refundReason     String?           @db.Text
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
   payer         User                      @relation("TransactionPayer", fields: [payerId], references: [id])
   recipientUser User?                     @relation("TransactionRecipient", fields: [recipientUserId], references: [id])
+  championship  Championship?             @relation(fields: [championshipId], references: [id], onDelete: SetNull)
   registration  ChampionshipRegistration?
   boostCampaign BoostCampaign?
 
   @@index([payerId, status])
   @@index([type, status])
+  @@index([championshipId, escrowStatus])
   @@map("payment_transactions")
+}
+
+// ============================================================================
+// 9. REDE SOCIAL, MENSAGENS DIRETAS, SUPORTE, CREDENCIAMENTO E AVALIAÇÕES
+// ============================================================================
+
+model Friendship {
+  id          String           @id @default(cuid())
+  requesterId String           @db.Uuid
+  addresseeId String           @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@map("friendships")
+}
+
+model DirectMessage {
+  id         String    @id @default(cuid())
+  senderId   String    @db.Uuid
+  receiverId String    @db.Uuid
+  content    String    @db.Text
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  sender   User @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, receiverId, createdAt])
+  @@index([receiverId, readAt])
+  @@map("direct_messages")
+}
+
+model SupportTicket {
+  id                String              @id @default(cuid())
+  userId            String              @db.Uuid
+  category          SupportCategory
+  subject           String
+  description       String              @db.Text
+  status            SupportTicketStatus @default(OPEN)
+  championshipId    String?
+  transactionId     String?
+  reportedUserId    String?             @db.Uuid
+  adminResponse     String?             @db.Text
+  resolvedByAdminId String?             @db.Uuid
+  resolvedAt        DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user User @relation("TicketAuthor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("support_tickets")
+}
+
+model VerificationRequest {
+  id                String             @id @default(cuid())
+  userId            String             @db.Uuid
+  type              VerificationType
+  status            VerificationStatus @default(PENDING)
+  legalName         String
+  documentNumber    String
+  phone             String
+  city              String
+  state             String             @db.VarChar(2)
+  address           String?
+  documentProofUrl  String?
+  notes             String?            @db.Text
+  rejectionReason   String?            @db.Text
+  reviewedByAdminId String?            @db.Uuid
+  reviewedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  user User @relation("VerificationRequester", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("verification_requests")
+}
+
+model EntityReview {
+  id             String           @id @default(cuid())
+  reviewerId     String           @db.Uuid
+  targetType     ReviewTargetType
+  targetUserId   String?          @db.Uuid
+  targetVenueId  String?
+  championshipId String?
+  rating         Int
+  comment        String?          @db.Text
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  reviewer     User          @relation("ReviewAuthor", fields: [reviewerId], references: [id], onDelete: Cascade)
+  targetUser   User?         @relation("ReviewTargetUser", fields: [targetUserId], references: [id], onDelete: Cascade)
+  targetVenue  Venue?        @relation("ReviewTargetVenue", fields: [targetVenueId], references: [id], onDelete: Cascade)
+  championship Championship? @relation(fields: [championshipId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetUserId, createdAt(sort: Desc)])
+  @@index([targetType, targetVenueId, createdAt(sort: Desc)])
+  @@map("entity_reviews")
 }

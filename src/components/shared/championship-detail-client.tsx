@@ -167,9 +167,16 @@ export interface ChampionshipDetailData {
   pointsWin: number;
   pointsDraw: number;
   pointsLoss: number;
-  sport: { id: string; name: string };
+  sport: { id: string; name: string; scoringType: "GOALS" | "POINTS" | "SETS" };
   venue: { id: string; name: string; address: string } | null;
-  organizer: { id: string; fullName: string; username: string };
+  organizer: {
+    id: string;
+    fullName: string;
+    username: string;
+    isVerifiedOrganizer?: boolean;
+    organizerRatingAvg?: number;
+    organizerRatingCount?: number;
+  };
   mvpPlayer: { id: string; fullName: string; username: string } | null;
   registrations: ChampionshipRegistrationItem[];
   groups: ChampionshipGroupItem[];
@@ -709,6 +716,32 @@ export function ChampionshipDetailClient({
     title: string,
     rows: ChampionshipStandingItem[]
   ) {
+    const scoringType = championship.sport.scoringType;
+    const forHeader =
+      scoringType === "SETS" ? "SP" : scoringType === "POINTS" ? "PP" : "GP";
+    const againstHeader =
+      scoringType === "SETS" ? "SC" : scoringType === "POINTS" ? "PC" : "GC";
+    const diffHeader =
+      scoringType === "SETS" ? "SS" : scoringType === "POINTS" ? "SP" : "SG";
+    const forTitle =
+      scoringType === "SETS"
+        ? "Sets Pró"
+        : scoringType === "POINTS"
+          ? "Pontos Pró"
+          : "Gols Pró";
+    const againstTitle =
+      scoringType === "SETS"
+        ? "Sets Contra"
+        : scoringType === "POINTS"
+          ? "Pontos Contra"
+          : "Gols Contra";
+    const diffTitle =
+      scoringType === "SETS"
+        ? "Saldo de Sets"
+        : scoringType === "POINTS"
+          ? "Saldo de Pontos"
+          : "Saldo de Gols";
+
     return (
       <Card>
         <CardHeader className="pb-3">
@@ -728,9 +761,24 @@ export function ChampionshipDetailClient({
                   <th className="px-2.5 py-2.5 text-center font-semibold">V</th>
                   <th className="px-2.5 py-2.5 text-center font-semibold">E</th>
                   <th className="px-2.5 py-2.5 text-center font-semibold">D</th>
-                  <th className="px-2.5 py-2.5 text-center font-semibold">GP</th>
-                  <th className="px-2.5 py-2.5 text-center font-semibold">GC</th>
-                  <th className="px-2.5 py-2.5 text-center font-semibold">SG</th>
+                  <th
+                    className="px-2.5 py-2.5 text-center font-semibold"
+                    title={forTitle}
+                  >
+                    {forHeader}
+                  </th>
+                  <th
+                    className="px-2.5 py-2.5 text-center font-semibold"
+                    title={againstTitle}
+                  >
+                    {againstHeader}
+                  </th>
+                  <th
+                    className="px-2.5 py-2.5 text-center font-semibold"
+                    title={diffTitle}
+                  >
+                    {diffHeader}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -958,15 +1006,36 @@ export function ChampionshipDetailClient({
               </Badge>
             </div>
 
-            <span className="text-xs text-muted-foreground">
-              Organizado por{" "}
-              <Link
-                href={`/profile/${championship.organizer.id}`}
-                className="font-semibold text-foreground hover:underline"
-              >
-                {championship.organizer.fullName}
-              </Link>
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                Organizado por{" "}
+                <Link
+                  href={`/profile/${championship.organizer.id}`}
+                  className="font-semibold text-foreground hover:underline"
+                >
+                  {championship.organizer.fullName}
+                </Link>
+              </span>
+              {championship.organizer.isVerifiedOrganizer && (
+                <Badge variant="outline" className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                  Verificado
+                </Badge>
+              )}
+              {(championship.organizer.organizerRatingCount ?? 0) > 0 && (
+                <Badge variant="secondary" className="text-[10px]">
+                  ★ {(championship.organizer.organizerRatingAvg ?? 0).toFixed(1)} (
+                  {championship.organizer.organizerRatingCount})
+                </Badge>
+              )}
+              {!isOrganizer && (
+                <Link
+                  href={`/profile/${championship.organizer.id}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Avaliar organizador
+                </Link>
+              )}
+            </div>
           </div>
 
           <div>
@@ -1177,14 +1246,29 @@ export function ChampionshipDetailClient({
               </div>
 
               {championship.registrationFeeCents > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground sm:col-span-3">
-                  Valor total da inscrição:{" "}
-                  <strong className="text-foreground">
-                    {formatCurrencyBRL(feeBreakdown.grossAmountCents)}
-                  </strong>{" "}
-                  (inclui taxa de serviço da plataforma de{" "}
-                  {formatCurrencyBRL(feeBreakdown.platformFeeCents)} —{" "}
-                  {feeBreakdown.feePercent}%).
+                <div className="space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs text-muted-foreground sm:col-span-3">
+                  <p>
+                    Valor total da inscrição:{" "}
+                    <strong className="text-foreground">
+                      {formatCurrencyBRL(feeBreakdown.grossAmountCents)}
+                    </strong>{" "}
+                    (inclui taxa de serviço da plataforma de{" "}
+                    {formatCurrencyBRL(feeBreakdown.platformFeeCents)} —{" "}
+                    {feeBreakdown.feePercent}%).
+                  </p>
+                  <p>
+                    <strong>Pagamento Protegido (Custódia):</strong> O valor fica
+                    retido com segurança na Arena Hub e só é repassado ao
+                    organizador após a conclusão oficial do campeonato. Consulte
+                    nossa{" "}
+                    <Link
+                      href="/legal/payments-and-refunds"
+                      className="font-semibold text-primary underline"
+                    >
+                      Política de Pagamentos e Reembolso
+                    </Link>
+                    .
+                  </p>
                 </div>
               )}
 

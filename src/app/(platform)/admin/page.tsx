@@ -35,6 +35,9 @@ export default async function AdminPage() {
     users,
     boostCampaigns,
     recentTransactions,
+    verificationRequests,
+    supportTickets,
+    recentFeedPosts,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { isBanned: true } }),
@@ -147,6 +150,50 @@ export default async function AdminPage() {
         recipientUser: {
           select: { id: true, fullName: true, username: true },
         },
+        championship: {
+          select: { id: true, name: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
+    prisma.verificationRequest.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            email: true,
+          },
+        },
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 30,
+    }),
+    prisma.supportTicket.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            email: true,
+          },
+        },
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 30,
+    }),
+    prisma.feedPost.findMany({
+      include: {
+        author: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 25,
@@ -211,12 +258,50 @@ export default async function AdminPage() {
         id: tx.id,
         type: tx.type,
         status: tx.status,
+        escrowStatus: tx.escrowStatus,
         grossAmountCents: tx.grossAmountCents,
         platformFeeCents: tx.platformFeeCents,
         netAmountCents: tx.netAmountCents,
         createdAt: tx.createdAt.toISOString(),
         payer: tx.payer,
         recipientUser: tx.recipientUser,
+        championshipName: tx.championship?.name ?? null,
+      }))}
+      verificationRequests={verificationRequests.map((vr) => ({
+        id: vr.id,
+        type: vr.type,
+        status: vr.status,
+        legalName: vr.legalName,
+        documentNumber: vr.documentNumber,
+        phone: vr.phone,
+        city: vr.city,
+        state: vr.state,
+        address: vr.address,
+        notes: vr.notes,
+        rejectionReason: vr.rejectionReason,
+        hasProof: Boolean(vr.documentProofUrl),
+        createdAt: vr.createdAt.toISOString(),
+        user: vr.user,
+      }))}
+      supportTickets={supportTickets.map((st) => ({
+        id: st.id,
+        category: st.category,
+        subject: st.subject,
+        description: st.description,
+        status: st.status,
+        adminResponse: st.adminResponse,
+        transactionId: st.transactionId,
+        createdAt: st.createdAt.toISOString(),
+        user: st.user,
+      }))}
+      feedPosts={recentFeedPosts.map((fp) => ({
+        id: fp.id,
+        title: fp.title,
+        content: fp.content,
+        city: fp.city,
+        state: fp.state,
+        createdAt: fp.createdAt.toISOString(),
+        author: fp.author,
       }))}
     />
   );

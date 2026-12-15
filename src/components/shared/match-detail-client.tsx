@@ -30,6 +30,10 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type {
+  ParsedSportStatSchema,
+  SportScoringType,
+} from "@/lib/sports/sport-schema";
 import { cn } from "@/lib/utils";
 
 export interface MatchRosterPlayerItem {
@@ -79,7 +83,12 @@ export interface MatchDetailData {
   scoresheetNotes: string | null;
   challengeNotes: string | null;
   verifiedByOrganizer: boolean;
-  sport: { id: string; name: string };
+  sport: {
+    id: string;
+    name: string;
+    scoringType: SportScoringType;
+    statSchema: ParsedSportStatSchema;
+  };
   venue: { id: string; name: string; address: string } | null;
   championship: { id: string; name: string } | null;
   homeTeam: { id: string; name: string; logoUrl: string | null } | null;
@@ -199,6 +208,8 @@ export function MatchDetailClient({
 
   const isFinished =
     match.status === "FINISHED" || match.status === "WO";
+  const statSchema = match.sport.statSchema;
+  const allowPenalties = match.sport.scoringType !== "SETS";
 
   const backHref = match.championship
     ? `/championships/${match.championship.id}`
@@ -341,17 +352,29 @@ export function MatchDetailClient({
                   <th className="px-3 py-2 font-semibold">Presença</th>
                   <th className="px-3 py-2 font-semibold">Atleta</th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Gols/Pts
+                    {statSchema.primaryScoreLabel}
                   </th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Assist.
+                    {statSchema.assistsLabel}
                   </th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Defesas
+                    {statSchema.defenseLabel}
                   </th>
-                  <th className="px-2 py-2 text-center font-semibold">Sets</th>
-                  <th className="px-2 py-2 text-center font-semibold">CA</th>
-                  <th className="px-2 py-2 text-center font-semibold">CV</th>
+                  {statSchema.hasSets && (
+                    <th className="px-2 py-2 text-center font-semibold">
+                      Sets
+                    </th>
+                  )}
+                  {statSchema.hasCards && (
+                    <>
+                      <th className="px-2 py-2 text-center font-semibold">
+                        CA
+                      </th>
+                      <th className="px-2 py-2 text-center font-semibold">
+                        CV
+                      </th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -434,51 +457,57 @@ export function MatchDetailClient({
                         className="mx-auto h-7 w-14 text-center text-xs"
                       />
                     </td>
-                    <td className="px-1.5 py-2 text-center">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={20}
-                        disabled={!row.attended || isSubmitting}
-                        value={row.setsWon}
-                        onChange={(e) =>
-                          updateStatRow(side, row.userId, {
-                            setsWon: Number(e.target.value),
-                          })
-                        }
-                        className="mx-auto h-7 w-14 text-center text-xs"
-                      />
-                    </td>
-                    <td className="px-1.5 py-2 text-center">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={5}
-                        disabled={!row.attended || isSubmitting}
-                        value={row.yellowCards}
-                        onChange={(e) =>
-                          updateStatRow(side, row.userId, {
-                            yellowCards: Number(e.target.value),
-                          })
-                        }
-                        className="mx-auto h-7 w-12 text-center text-xs"
-                      />
-                    </td>
-                    <td className="px-1.5 py-2 text-center">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={2}
-                        disabled={!row.attended || isSubmitting}
-                        value={row.redCards}
-                        onChange={(e) =>
-                          updateStatRow(side, row.userId, {
-                            redCards: Number(e.target.value),
-                          })
-                        }
-                        className="mx-auto h-7 w-12 text-center text-xs"
-                      />
-                    </td>
+                    {statSchema.hasSets && (
+                      <td className="px-1.5 py-2 text-center">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={20}
+                          disabled={!row.attended || isSubmitting}
+                          value={row.setsWon}
+                          onChange={(e) =>
+                            updateStatRow(side, row.userId, {
+                              setsWon: Number(e.target.value),
+                            })
+                          }
+                          className="mx-auto h-7 w-14 text-center text-xs"
+                        />
+                      </td>
+                    )}
+                    {statSchema.hasCards && (
+                      <>
+                        <td className="px-1.5 py-2 text-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            max={5}
+                            disabled={!row.attended || isSubmitting}
+                            value={row.yellowCards}
+                            onChange={(e) =>
+                              updateStatRow(side, row.userId, {
+                                yellowCards: Number(e.target.value),
+                              })
+                            }
+                            className="mx-auto h-7 w-12 text-center text-xs"
+                          />
+                        </td>
+                        <td className="px-1.5 py-2 text-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            max={2}
+                            disabled={!row.attended || isSubmitting}
+                            value={row.redCards}
+                            onChange={(e) =>
+                              updateStatRow(side, row.userId, {
+                                redCards: Number(e.target.value),
+                              })
+                            }
+                            className="mx-auto h-7 w-12 text-center text-xs"
+                          />
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -510,18 +539,24 @@ export function MatchDetailClient({
                     Status
                   </th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Gols/Pts
+                    {statSchema.primaryScoreLabel}
                   </th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Assist.
+                    {statSchema.assistsLabel}
                   </th>
                   <th className="px-2 py-2 text-center font-semibold">
-                    Defesas
+                    {statSchema.defenseLabel}
                   </th>
-                  <th className="px-2 py-2 text-center font-semibold">Sets</th>
-                  <th className="px-2 py-2 text-center font-semibold">
-                    Cartões
-                  </th>
+                  {statSchema.hasSets && (
+                    <th className="px-2 py-2 text-center font-semibold">
+                      Sets
+                    </th>
+                  )}
+                  {statSchema.hasCards && (
+                    <th className="px-2 py-2 text-center font-semibold">
+                      Cartões
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -563,16 +598,20 @@ export function MatchDetailClient({
                     <td className="px-2 py-2 text-center font-mono">
                       {stat.savesOrBlocks}
                     </td>
-                    <td className="px-2 py-2 text-center font-mono">
-                      {stat.setsWon}
-                    </td>
-                    <td className="px-2 py-2 text-center font-mono">
-                      {stat.yellowCards > 0 ? `🟨${stat.yellowCards} ` : ""}
-                      {stat.redCards > 0 ? `🟥${stat.redCards}` : ""}
-                      {stat.yellowCards === 0 && stat.redCards === 0
-                        ? "-"
-                        : ""}
-                    </td>
+                    {statSchema.hasSets && (
+                      <td className="px-2 py-2 text-center font-mono">
+                        {stat.setsWon}
+                      </td>
+                    )}
+                    {statSchema.hasCards && (
+                      <td className="px-2 py-2 text-center font-mono">
+                        {stat.yellowCards > 0 ? `🟨${stat.yellowCards} ` : ""}
+                        {stat.redCards > 0 ? `🟥${stat.redCards}` : ""}
+                        {stat.yellowCards === 0 && stat.redCards === 0
+                          ? "-"
+                          : ""}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -826,15 +865,17 @@ export function MatchDetailClient({
               {isChampionship && (
                 <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
                   <div className="flex flex-wrap items-center gap-5 text-xs">
-                    <label className="flex cursor-pointer items-center gap-2 font-medium">
-                      <input
-                        type="checkbox"
-                        checked={usePenalties}
-                        onChange={(e) => setUsePenalties(e.target.checked)}
-                        disabled={isSubmitting}
-                      />
-                      <span>Houve disputa de pênaltis / desempate</span>
-                    </label>
+                    {allowPenalties && (
+                      <label className="flex cursor-pointer items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={usePenalties}
+                          onChange={(e) => setUsePenalties(e.target.checked)}
+                          disabled={isSubmitting}
+                        />
+                        <span>Houve disputa de pênaltis / desempate</span>
+                      </label>
+                    )}
 
                     <label className="flex cursor-pointer items-center gap-2 font-medium">
                       <input
@@ -847,7 +888,7 @@ export function MatchDetailClient({
                     </label>
                   </div>
 
-                  {usePenalties && (
+                  {allowPenalties && usePenalties && (
                     <div className="grid gap-3 pt-1 sm:grid-cols-2">
                       <div className="space-y-1">
                         <Label

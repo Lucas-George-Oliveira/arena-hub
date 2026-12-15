@@ -10,13 +10,24 @@ const ALLOWED_BUCKETS = new Set([
   "venue-photos",
   "feed-posts",
   "championship-banners",
+  "verification-docs",
 ]);
+
+const PRIVATE_BUCKETS = new Set(["verification-docs"]);
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/jpg": "jpg",
+  "image/pjpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+};
+
+const EXTENSION_MIME_FALLBACK: Record<string, { ext: string; mime: string }> = {
+  jpg: { ext: "jpg", mime: "image/jpeg" },
+  jpeg: { ext: "jpg", mime: "image/jpeg" },
+  png: { ext: "png", mime: "image/png" },
+  webp: { ext: "webp", mime: "image/webp" },
 };
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -55,8 +66,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const extension = ALLOWED_MIME_TYPES[file.type];
-    if (!extension) {
+    const fileExt = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const normalizedMime = file.type.toLowerCase();
+    const fallbackByExt = EXTENSION_MIME_FALLBACK[fileExt];
+    const extension =
+      ALLOWED_MIME_TYPES[normalizedMime] ?? fallbackByExt?.ext ?? null;
+    const effectiveContentType = ALLOWED_MIME_TYPES[normalizedMime]
+      ? normalizedMime
+      : fallbackByExt?.mime;
+
+    if (!extension || !effectiveContentType) {
       return NextResponse.json(
         { error: "Formato inválido. Envie apenas JPG, PNG ou WEBP." },
         { status: 400 }
@@ -71,20 +90,24 @@ export async function POST(request: Request) {
     }
 
     const supabaseAdmin = createSupabaseAdminClient();
+    const isPrivateBucket = PRIVATE_BUCKETS.has(bucket);
 
-    // Garante que o bucket exista e esteja configurado como público
+    // Garante que o bucket exista e esteja configurado adequadamente
     const { data: existingBucket } = await supabaseAdmin.storage.getBucket(bucket);
     if (!existingBucket) {
       const { error: createBucketError } = await supabaseAdmin.storage.createBucket(
         bucket,
         {
-          public: true,
+          public: !isPrivateBucket,
           fileSizeLimit: MAX_FILE_SIZE_BYTES,
-          allowedMimeTypes: Object.keys(ALLOWED_MIME_TYPES),
+          allowedMimeTypes: ["image/jpeg", "image/jpg", "image/png", "image/webp"],
         }
       );
 
-      if (createBucketError) {
+      if (
+        createBucketError &&
+        !createBucketError.message.toLowerCase().includes("already exists")
+      ) {
         return NextResponse.json(
           { error: `Erro ao preparar repositório de mídia: ${createBucketError.message}` },
           { status: 500 }
@@ -104,7 +127,7 @@ export async function POST(request: Request) {
       .from(bucket)
       .upload(filePath, fileBuffer, {
         cacheControl: "3600",
-        contentType: file.type,
+        contentType: effectiveContentType,
         upsert: false,
       });
 
@@ -120,7 +143,7 @@ export async function POST(request: Request) {
       .getPublicUrl(filePath);
 
     return NextResponse.json({
-      publicUrl: publicUrlData.publicUrl,
+      publicUrl: isPrivateBucket ? filePath : publicUrlData.publicUrl,
       path: filePath,
     });
   } catch (error) {

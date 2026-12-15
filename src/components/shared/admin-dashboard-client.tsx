@@ -10,22 +10,33 @@ import {
   CheckCircle2,
   Coins,
   CreditCard,
+  ExternalLink,
+  LifeBuoy,
   Loader2,
+  Newspaper,
   RotateCcw,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Trophy,
+  Unlock,
   Users,
 } from "lucide-react";
 import {
+  adminDeleteFeedPostAction,
   moderateBoostCampaignAction,
+  moderateSupportTicketAction,
   moderateUserBanAction,
   refundTransactionAction,
+  releaseEscrowTransactionAction,
+  resolveVerificationRequestAction,
   updatePlatformConfigAction,
   verifyVenueAction,
 } from "@/actions/admin.actions";
+import { getVerificationDocSignedUrlAction } from "@/actions/verification.actions";
+import { SupportTicketStatus } from "@/generated/prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,6 +134,7 @@ export interface AdminTransactionItem {
   id: string;
   type: string;
   status: string;
+  escrowStatus?: string;
   grossAmountCents: number;
   platformFeeCents: number;
   netAmountCents: number;
@@ -138,6 +150,60 @@ export interface AdminTransactionItem {
     fullName: string;
     username: string;
   } | null;
+  championshipName?: string | null;
+}
+
+export interface AdminVerificationItem {
+  id: string;
+  type: string;
+  status: string;
+  legalName: string;
+  documentNumber: string;
+  phone: string;
+  city: string;
+  state: string;
+  address: string | null;
+  notes: string | null;
+  rejectionReason: string | null;
+  hasProof: boolean;
+  createdAt: string;
+  user: {
+    id: string;
+    fullName: string;
+    username: string;
+    email: string;
+  };
+}
+
+export interface AdminSupportTicketItem {
+  id: string;
+  category: string;
+  subject: string;
+  description: string;
+  status: string;
+  adminResponse: string | null;
+  transactionId: string | null;
+  createdAt: string;
+  user: {
+    id: string;
+    fullName: string;
+    username: string;
+    email: string;
+  };
+}
+
+export interface AdminFeedPostItem {
+  id: string;
+  title: string;
+  content: string;
+  city: string;
+  state: string;
+  createdAt: string;
+  author: {
+    id: string;
+    fullName: string;
+    username: string;
+  };
 }
 
 interface AdminDashboardClientProps {
@@ -149,6 +215,9 @@ interface AdminDashboardClientProps {
   users: AdminUserModerationItem[];
   boostCampaigns: AdminBoostModerationItem[];
   transactions: AdminTransactionItem[];
+  verificationRequests?: AdminVerificationItem[];
+  supportTickets?: AdminSupportTicketItem[];
+  feedPosts?: AdminFeedPostItem[];
 }
 
 function formatCurrencyBRL(cents: number): string {
@@ -179,8 +248,20 @@ export function AdminDashboardClient({
   users,
   boostCampaigns,
   transactions,
+  verificationRequests = [],
+  supportTickets = [],
+  feedPosts = [],
 }: AdminDashboardClientProps) {
   const router = useRouter();
+  const [rejectionReasons, setRejectionReasons] = useState<
+    Record<string, string>
+  >({});
+  const [ticketResponses, setTicketResponses] = useState<
+    Record<string, string>
+  >({});
+  const [ticketStatuses, setTicketStatuses] = useState<
+    Record<string, SupportTicketStatus>
+  >({});
 
   const [feePercent, setFeePercent] = useState(
     String(platformConfig.registrationFeePercent)
@@ -340,6 +421,111 @@ export function AdminDashboardClient({
       }
 
       setSuccessMessage("Transação estornada e status sincronizado.");
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleReleaseEscrow(transactionId: string) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`release-${transactionId}`);
+    try {
+      const res = await releaseEscrowTransactionAction(transactionId);
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage("Custódia liberada para o organizador.");
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleOpenVerificationDoc(requestId: string) {
+    setErrorMessage(null);
+    setBusyActionKey(`doc-${requestId}`);
+    try {
+      const res = await getVerificationDocSignedUrlAction(requestId);
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      window.open(res.data.signedUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleResolveVerification(
+    requestId: string,
+    decision: "APPROVE" | "REJECT"
+  ) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`ver-${requestId}`);
+    try {
+      const res = await resolveVerificationRequestAction({
+        requestId,
+        decision,
+        rejectionReason: rejectionReasons[requestId] ?? null,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage(
+        decision === "APPROVE"
+          ? "Credenciamento aprovado e perfil desbloqueado!"
+          : "Solicitação de credenciamento recusada."
+      );
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleSaveTicketModeration(
+    ticketId: string,
+    defaultStatus: string
+  ) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`ticket-${ticketId}`);
+    try {
+      const status =
+        ticketStatuses[ticketId] ??
+        (SupportTicketStatus.RESOLVED as SupportTicketStatus);
+      const adminResponse = ticketResponses[ticketId] ?? "";
+      const res = await moderateSupportTicketAction({
+        ticketId,
+        status: status || (defaultStatus as SupportTicketStatus),
+        adminResponse,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage("Resposta ao chamado registrada!");
+      router.refresh();
+    } finally {
+      setBusyActionKey(null);
+    }
+  }
+
+  async function handleDeleteFeedPost(postId: string) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusyActionKey(`post-${postId}`);
+    try {
+      const res = await adminDeleteFeedPostAction(postId);
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setSuccessMessage("Publicação removida pela moderação.");
       router.refresh();
     } finally {
       setBusyActionKey(null);
@@ -720,31 +906,53 @@ export function AdminDashboardClient({
                       >
                         {tx.status}
                       </Badge>
+                      {tx.escrowStatus && tx.escrowStatus !== "NONE" && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          Custódia: {tx.escrowStatus}
+                        </Badge>
+                      )}
                       <span className="text-muted-foreground">{tx.type}</span>
                     </div>
                     <p className="text-muted-foreground">
                       Pagador: {tx.payer.fullName} ({tx.payer.email}) • Taxa
                       Plataforma: {formatCurrencyBRL(tx.platformFeeCents)} •{" "}
                       {formatDateTimeBR(tx.createdAt)}
+                      {tx.championshipName ? ` • ${tx.championshipName}` : ""}
                     </p>
                   </div>
 
                   {tx.status === "PAID" && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isBusy}
-                      onClick={() => handleRefundTransaction(tx.id)}
-                      className="h-7 shrink-0 gap-1 text-xs text-destructive hover:text-destructive"
-                    >
-                      {isBusy ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <RotateCcw className="h-3 w-3" />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {(tx.escrowStatus === "HELD_IN_ESCROW" ||
+                        tx.escrowStatus === "DISPUTED") && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={busyActionKey === `release-${tx.id}`}
+                          onClick={() => handleReleaseEscrow(tx.id)}
+                          className="h-7 gap-1 text-xs"
+                        >
+                          <Unlock className="h-3 w-3" />
+                          <span>Liberar Custódia</span>
+                        </Button>
                       )}
-                      <span>Estornar</span>
-                    </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => handleRefundTransaction(tx.id)}
+                        className="h-7 gap-1 text-xs text-destructive hover:text-destructive"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3 w-3" />
+                        )}
+                        <span>Estornar</span>
+                      </Button>
+                    </div>
                   )}
                 </div>
               );
@@ -817,6 +1025,259 @@ export function AdminDashboardClient({
               </div>
             );
           })}
+        </CardContent>
+      </Card>
+
+      {/* Fila de Credenciamento (Organizadores & Arenas) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ShieldCheck className="h-4 w-4 text-primary" />
+            Solicitações de Credenciamento ({verificationRequests.length})
+          </CardTitle>
+          <CardDescription>
+            Valide CPF/CNPJ, telefone e comprovante antes de liberar a criação
+            de campeonatos e arenas.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {verificationRequests.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhuma solicitação de credenciamento pendente ou recente.
+            </p>
+          ) : (
+            verificationRequests.map((vr) => {
+              const isBusy = busyActionKey === `ver-${vr.id}`;
+              return (
+                <div
+                  key={vr.id}
+                  className="space-y-2.5 rounded-lg border p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold">
+                        {vr.legalName} (@{vr.user.username})
+                      </p>
+                      <p className="text-muted-foreground">
+                        Tipo:{" "}
+                        {vr.type === "ORGANIZER"
+                          ? "Organizador"
+                          : "Dono de Arena"}{" "}
+                        • CPF/CNPJ: {vr.documentNumber} • Tel: {vr.phone} •{" "}
+                        {vr.city}/{vr.state}
+                      </p>
+                      {vr.address && (
+                        <p className="text-muted-foreground">
+                          End.: {vr.address}
+                        </p>
+                      )}
+                      {vr.notes && (
+                        <p className="mt-1 text-muted-foreground">
+                          Obs.: {vr.notes}
+                        </p>
+                      )}
+                    </div>
+                    <Badge
+                      variant={
+                        vr.status === "APPROVED"
+                          ? "default"
+                          : vr.status === "REJECTED"
+                            ? "destructive"
+                            : "secondary"
+                      }
+                      className="text-[10px]"
+                    >
+                      {vr.status}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {vr.hasProof && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenVerificationDoc(vr.id)}
+                        disabled={busyActionKey === `doc-${vr.id}`}
+                        className="h-7 gap-1 text-xs"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Ver Comprovante Privado
+                      </Button>
+                    )}
+
+                    {vr.status === "PENDING" && (
+                      <>
+                        <Input
+                          placeholder="Motivo caso recuse..."
+                          value={rejectionReasons[vr.id] ?? ""}
+                          onChange={(e) =>
+                            setRejectionReasons((prev) => ({
+                              ...prev,
+                              [vr.id]: e.target.value,
+                            }))
+                          }
+                          className="h-7 max-w-xs text-xs"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleResolveVerification(vr.id, "APPROVE")
+                          }
+                          className="h-7 text-xs"
+                        >
+                          Aprovar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleResolveVerification(vr.id, "REJECT")
+                          }
+                          className="h-7 text-xs"
+                        >
+                          Recusar
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Chamados de Suporte & Disputas */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <LifeBuoy className="h-4 w-4 text-primary" />
+            Chamados de Suporte & Disputas ({supportTickets.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {supportTickets.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhum chamado de suporte registrado.
+            </p>
+          ) : (
+            supportTickets.map((st) => {
+              const isBusy = busyActionKey === `ticket-${st.id}`;
+              return (
+                <div
+                  key={st.id}
+                  className="space-y-2 rounded-lg border p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold">{st.subject}</p>
+                      <p className="text-muted-foreground">
+                        {st.category} • por {st.user.fullName} (@
+                        {st.user.username}) • {formatDateTimeBR(st.createdAt)}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="text-[10px]">
+                      {st.status}
+                    </Badge>
+                  </div>
+                  <p className="whitespace-pre-wrap text-muted-foreground">
+                    {st.description}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <select
+                      value={
+                        ticketStatuses[st.id] ??
+                        (st.status === "OPEN" ? "RESOLVED" : st.status)
+                      }
+                      onChange={(e) =>
+                        setTicketStatuses((prev) => ({
+                          ...prev,
+                          [st.id]: e.target.value as SupportTicketStatus,
+                        }))
+                      }
+                      className="flex h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="IN_REVIEW">Em Análise</option>
+                      <option value="RESOLVED">Resolvido</option>
+                      <option value="CLOSED">Encerrado</option>
+                    </select>
+                    <Input
+                      placeholder="Resposta oficial para o usuário..."
+                      value={
+                        ticketResponses[st.id] ?? st.adminResponse ?? ""
+                      }
+                      onChange={(e) =>
+                        setTicketResponses((prev) => ({
+                          ...prev,
+                          [st.id]: e.target.value,
+                        }))
+                      }
+                      className="h-8 flex-1 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleSaveTicketModeration(st.id, st.status)
+                      }
+                      className="h-8 text-xs"
+                    >
+                      Responder
+                    </Button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Moderação de Publicações do Feed */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Newspaper className="h-4 w-4 text-primary" />
+            Moderação do Feed ({feedPosts.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
+          {feedPosts.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhuma publicação recente.
+            </p>
+          ) : (
+            feedPosts.map((fp) => (
+              <div
+                key={fp.id}
+                className="flex items-center justify-between gap-3 rounded-lg border p-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-bold">{fp.title}</p>
+                  <p className="truncate text-muted-foreground">
+                    por @{fp.author.username} • {fp.city}/{fp.state} •{" "}
+                    {fp.content}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busyActionKey === `post-${fp.id}`}
+                  onClick={() => handleDeleteFeedPost(fp.id)}
+                  className="h-7 shrink-0 gap-1 text-xs text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remover
+                </Button>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
     </div>

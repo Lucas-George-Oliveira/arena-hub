@@ -15,7 +15,16 @@ export default async function NewChampionshipPage() {
   const [sports, venues] = await Promise.all([
     prisma.sport.findMany({
       where: { isActive: true },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        scoringType: true,
+        pointsWin: true,
+        pointsDraw: true,
+        pointsLoss: true,
+        defaultTiebreakers: true,
+        statSchema: true,
+      },
       orderBy: { name: "asc" },
     }),
     prisma.venue.findMany({

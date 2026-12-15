@@ -26,7 +26,8 @@ interface TeamDetailPageProps {
 const ROLE_SORT_PRIORITY: Record<TeamMemberRole, number> = {
   CAPTAIN: 0,
   CO_CAPTAIN: 1,
-  MEMBER: 2,
+  COACH: 2,
+  MEMBER: 3,
 };
 
 export default async function TeamDetailPage({ params }: TeamDetailPageProps) {

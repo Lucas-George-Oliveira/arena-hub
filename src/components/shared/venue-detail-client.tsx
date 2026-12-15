@@ -18,6 +18,7 @@ import {
   Phone,
   ShieldCheck,
   Sparkles,
+  Star,
   Trophy,
   Wallet,
 } from "lucide-react";
@@ -25,6 +26,10 @@ import {
   confirmMockPaymentAction,
   createBoostCampaignAction,
 } from "@/actions/billing-boost.actions";
+import {
+  EntityReviewsSection,
+  type EntityReviewItem,
+} from "@/components/shared/entity-reviews-section";
 import {
   VenueForm,
   type VenueAmenitiesState,
@@ -76,6 +81,8 @@ export interface VenueDetailData {
   whatsapp: string | null;
   isVerified: boolean;
   isBoosted: boolean;
+  ratingAvg?: number;
+  ratingCount?: number;
   amenities: Partial<VenueAmenitiesState> | null;
   owner: {
     id: string;
@@ -91,6 +98,8 @@ interface VenueDetailClientProps {
   isOwner: boolean;
   currentUserId: string;
   allSports: VenueSportOption[];
+  reviews?: EntityReviewItem[];
+  myReview?: { rating: number; comment: string };
 }
 
 interface BoostCheckoutState {
@@ -123,6 +132,8 @@ export function VenueDetailClient({
   isOwner,
   currentUserId,
   allSports,
+  reviews = [],
+  myReview,
 }: VenueDetailClientProps) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
@@ -337,6 +348,15 @@ export function VenueDetailClient({
                     <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       <span>Arena Verificada</span>
+                    </Badge>
+                  )}
+
+                  {(venue.ratingCount ?? 0) > 0 && (
+                    <Badge variant="secondary" className="gap-1">
+                      <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                      <span>
+                        {(venue.ratingAvg ?? 0).toFixed(1)} ({venue.ratingCount})
+                      </span>
                     </Badge>
                   )}
 
@@ -680,6 +700,18 @@ export function VenueDetailClient({
               </CardFooter>
             </Card>
           )}
+
+          <EntityReviewsSection
+            title="Avaliações e Nota da Arena"
+            targetType="VENUE"
+            targetVenueId={venue.id}
+            ratingAvg={venue.ratingAvg ?? 0}
+            ratingCount={venue.ratingCount ?? reviews.length}
+            reviews={reviews}
+            canReview={venue.owner.id !== currentUserId}
+            initialMyRating={myReview?.rating}
+            initialMyComment={myReview?.comment}
+          />
         </>
       )}
     </div>

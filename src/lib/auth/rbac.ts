@@ -21,6 +21,42 @@ export class AuthError extends Error {
 
 export type AuthenticatedUser = User;
 
+function isConfiguredAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const raw = process.env.ADMIN_EMAILS ?? "";
+  if (!raw.trim()) return false;
+  const normalized = email.trim().toLowerCase();
+  return raw
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(normalized);
+}
+
+async function syncAdminRoleIfConfigured(dbUser: User): Promise<User> {
+  if (!isConfiguredAdminEmail(dbUser.email)) {
+    return dbUser;
+  }
+
+  const hasAdminRole =
+    dbUser.role === UserRole.ADMIN || dbUser.roles.includes(UserRole.ADMIN);
+
+  if (hasAdminRole) {
+    return dbUser;
+  }
+
+  const updatedRoles = Array.from(
+    new Set<UserRole>([dbUser.role, ...dbUser.roles, UserRole.ADMIN])
+  );
+
+  return prisma.user.update({
+    where: { id: dbUser.id },
+    data: {
+      roles: updatedRoles,
+    },
+  });
+}
+
 /**
  * Obtém o usuário autenticado na sessão atual do Supabase Auth.
  * Retorna null caso não exista sessão válida.
@@ -54,7 +90,11 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
     where: { id: authUser.id },
   });
 
-  return dbUser;
+  if (!dbUser) {
+    return null;
+  }
+
+  return syncAdminRoleIfConfigured(dbUser);
 }
 
 /**
@@ -125,7 +165,7 @@ export async function requireUser(
     );
   }
 
-  return dbUser;
+  return syncAdminRoleIfConfigured(dbUser);
 }
 
 /**

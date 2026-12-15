@@ -3,27 +3,35 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
+  ChampionshipStatus,
+  FriendlyStatus,
+  MatchStatus,
+  RegistrationStatus,
   TeamMemberRole,
   TeamMemberStatus,
+  UserRole,
   type Team,
   type TeamMember,
 } from "@/generated/prisma/client";
-import { AuthError, requireUser } from "@/lib/auth/rbac";
+import { AuthError, hasRole, requireUser } from "@/lib/auth/rbac";
 import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
 import { prisma } from "@/lib/prisma";
 import { ensurePlayerSportProfile } from "@/services/gamification.service";
 import {
   assertTeamManager,
+  assertUserCanJoinTeamInSportAndChampionships,
   createTeamWithCaptain,
 } from "@/services/matchmaking.service";
 import {
   createTeamSchema,
+  deleteTeamSchema,
   inviteTeamMemberSchema,
   requestJoinTeamSchema,
   respondTeamMembershipSchema,
   updateTeamMemberSchema,
   updateTeamSchema,
   type CreateTeamInput,
+  type DeleteTeamInput,
   type InviteTeamMemberInput,
   type RequestJoinTeamInput,
   type RespondTeamMembershipInput,
@@ -203,6 +211,13 @@ export async function inviteTeamMemberAction(
       };
     }
 
+    await assertUserCanJoinTeamInSportAndChampionships({
+      userId: targetUser.id,
+      teamId: team.id,
+      sportId: team.sportId,
+      role: input.role as TeamMemberRole,
+    });
+
     const existingMembership = await prisma.teamMember.findUnique({
       where: {
         teamId_userId: {
@@ -279,7 +294,7 @@ export async function requestJoinTeamAction(
 
     const team = await prisma.team.findUnique({
       where: { id: input.teamId },
-      select: { id: true },
+      select: { id: true, sportId: true },
     });
 
     if (!team) {
@@ -288,6 +303,13 @@ export async function requestJoinTeamAction(
         error: "Equipe não encontrada.",
       };
     }
+
+    await assertUserCanJoinTeamInSportAndChampionships({
+      userId: currentUser.id,
+      teamId: team.id,
+      sportId: team.sportId,
+      role: input.role as TeamMemberRole,
+    });
 
     const existingMembership = await prisma.teamMember.findUnique({
       where: {
@@ -324,7 +346,7 @@ export async function requestJoinTeamAction(
       const renewedRequest = await prisma.teamMember.update({
         where: { id: existingMembership.id },
         data: {
-          role: TeamMemberRole.MEMBER,
+          role: input.role as TeamMemberRole,
           position: input.position ?? null,
           jerseyNumber: input.jerseyNumber ?? null,
           status: TeamMemberStatus.PENDING_REQUEST,
@@ -343,7 +365,7 @@ export async function requestJoinTeamAction(
       data: {
         teamId: team.id,
         userId: currentUser.id,
-        role: TeamMemberRole.MEMBER,
+        role: input.role as TeamMemberRole,
         position: input.position ?? null,
         jerseyNumber: input.jerseyNumber ?? null,
         status: TeamMemberStatus.PENDING_REQUEST,
@@ -425,6 +447,13 @@ export async function respondTeamMembershipAction(
       };
     }
 
+    await assertUserCanJoinTeamInSportAndChampionships({
+      userId: membership.userId,
+      teamId: membership.team.id,
+      sportId: membership.team.sportId,
+      role: membership.role,
+    });
+
     await prisma.$transaction(async (tx) => {
       await tx.teamMember.update({
         where: { id: membership.id },
@@ -434,11 +463,13 @@ export async function respondTeamMembershipAction(
         },
       });
 
-      await ensurePlayerSportProfile(
-        membership.userId,
-        membership.team.sportId,
-        tx
-      );
+      if (membership.role !== TeamMemberRole.COACH) {
+        await ensurePlayerSportProfile(
+          membership.userId,
+          membership.team.sportId,
+          tx
+        );
+      }
     });
 
     revalidatePath("/teams");
@@ -506,7 +537,20 @@ export async function updateTeamMemberAction(
         };
       }
 
-      await prisma.teamMember.update({
+      if (
+      input.role &&
+      input.role !== TeamMemberRole.COACH &&
+      membership.role === TeamMemberRole.COACH
+    ) {
+      await assertUserCanJoinTeamInSportAndChampionships({
+        userId: membership.userId,
+        teamId: membership.teamId,
+        sportId: membership.team.sportId,
+        role: input.role as TeamMemberRole,
+      });
+    }
+
+    await prisma.teamMember.update({
         where: { id: membership.id },
         data: {
           status: TeamMemberStatus.LEFT,
@@ -583,6 +627,19 @@ export async function updateTeamMemberAction(
         error:
           "Para alterar sua própria função, transfira a capitania para outro membro ativo.",
       };
+    }
+
+    if (
+      input.role &&
+      input.role !== TeamMemberRole.COACH &&
+      membership.role === TeamMemberRole.COACH
+    ) {
+      await assertUserCanJoinTeamInSportAndChampionships({
+        userId: membership.userId,
+        teamId: membership.teamId,
+        sportId: membership.team.sportId,
+        role: input.role as TeamMemberRole,
+      });
     }
 
     await prisma.teamMember.update({
@@ -664,6 +721,119 @@ export async function leaveTeamAction(
 
     revalidatePath("/teams");
     revalidatePath(`/teams/${team.id}`);
+
+    return {
+      success: true,
+      data: { teamId: team.id },
+    };
+  } catch (error) {
+    return handleActionError<{ teamId: string }>(error);
+  }
+}
+
+/**
+ * Exclui definitivamente uma equipe (permitido ao capitão principal ou administrador)
+ * caso não haja campeonatos em andamento ou partidas agendadas/ao vivo.
+ */
+export async function deleteTeamAction(
+  rawInput: DeleteTeamInput
+): Promise<ActionResult<{ teamId: string }>> {
+  try {
+    const currentUser = await requireUser({ mode: "throw" });
+    const input = deleteTeamSchema.parse(rawInput);
+
+    const team = await prisma.team.findUnique({
+      where: { id: input.teamId },
+      select: {
+        id: true,
+        name: true,
+        captainId: true,
+      },
+    });
+
+    if (!team) {
+      return {
+        success: false,
+        error: "Equipe não encontrada.",
+      };
+    }
+
+    const isAdmin = hasRole(currentUser, UserRole.ADMIN, {
+      allowAdminOverride: false,
+    });
+
+    if (team.captainId !== currentUser.id && !isAdmin) {
+      throw new AuthError(
+        "FORBIDDEN",
+        "Apenas o capitão principal ou um administrador pode excluir esta equipe."
+      );
+    }
+
+    const [activeRegCount, openMatchCount] = await Promise.all([
+      prisma.championshipRegistration.count({
+        where: {
+          teamId: team.id,
+          status: {
+            in: [
+              RegistrationStatus.APPROVED,
+              RegistrationStatus.PENDING_APPROVAL,
+              RegistrationStatus.PENDING_PAYMENT,
+            ],
+          },
+          championship: {
+            status: {
+              in: [
+                ChampionshipStatus.OPEN_REGISTRATION,
+                ChampionshipStatus.IN_PROGRESS,
+              ],
+            },
+          },
+        },
+      }),
+      prisma.match.count({
+        where: {
+          OR: [{ homeTeamId: team.id }, { awayTeamId: team.id }],
+          status: { in: [MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS] },
+        },
+      }),
+    ]);
+
+    if (activeRegCount > 0) {
+      return {
+        success: false,
+        error:
+          "Não é possível excluir uma equipe com inscrição ativa em campeonato aberto ou em andamento.",
+      };
+    }
+
+    if (openMatchCount > 0) {
+      return {
+        success: false,
+        error:
+          "Não é possível excluir uma equipe com partidas agendadas ou em andamento.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.friendlyChallenge.updateMany({
+        where: {
+          OR: [{ challengerTeamId: team.id }, { challengedTeamId: team.id }],
+          status: {
+            in: [FriendlyStatus.OPEN, FriendlyStatus.PENDING_ACCEPTANCE],
+          },
+        },
+        data: { status: FriendlyStatus.CANCELLED },
+      });
+
+      await tx.team.delete({
+        where: { id: team.id },
+      });
+    });
+
+    revalidatePath("/teams");
+    revalidatePath("/feed");
+    revalidatePath("/rankings");
+    revalidatePath("/explore");
 
     return {
       success: true,

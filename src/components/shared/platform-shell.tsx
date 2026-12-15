@@ -6,15 +6,20 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Award,
   Compass,
+  LifeBuoy,
   LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Newspaper,
   Plus,
+  Search,
+  Settings,
   ShieldAlert,
   Swords,
   Trophy,
   User,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -125,10 +130,40 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
       icon: Award,
     },
     {
+      href: "/users",
+      label: "Buscar Usuários",
+      shortLabel: "Pessoas",
+      icon: Search,
+    },
+    {
+      href: "/friends",
+      label: "Amigos",
+      shortLabel: "Amigos",
+      icon: UserCheck,
+    },
+    {
+      href: "/messages",
+      label: "Mensagens Diretas",
+      shortLabel: "Chat",
+      icon: MessageSquare,
+    },
+    {
       href: "/profile",
       label: "Meu Perfil",
       shortLabel: "Perfil",
       icon: User,
+    },
+    {
+      href: "/support",
+      label: "Central de Suporte",
+      shortLabel: "Suporte",
+      icon: LifeBuoy,
+    },
+    {
+      href: "/settings",
+      label: "Configurações",
+      shortLabel: "Ajustes",
+      icon: Settings,
     },
     ...(isAdmin
       ? [
@@ -143,13 +178,10 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
       : []),
   ];
 
-  const mobilePrimaryTabs: NavItem[] = [
-    navItems[0], // Feed
-    navItems[2], // Times
-    navItems[4], // Torneios
-    navItems[5], // Arenas
-    navItems[7], // Perfil
-  ];
+  const primaryHrefs = ["/feed", "/teams", "/championships", "/messages", "/profile"];
+  const mobilePrimaryTabs: NavItem[] = primaryHrefs
+    .map((href) => navItems.find((item) => item.href === href))
+    .filter((item): item is NavItem => Boolean(item));
 
   function isRouteActive(href: string): boolean {
     if (href === "/feed") {

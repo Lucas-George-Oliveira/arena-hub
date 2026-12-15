@@ -3,12 +3,15 @@ import {
   ChampionshipFormat,
   ChampionshipScope,
   ChampionshipStatus,
+  EscrowStatus,
   FeedPostType,
   MatchStatus,
   MatchType,
   Prisma,
   RegistrationStatus,
   TeamMemberStatus,
+  TransactionStatus,
+  TransactionType,
   UserRole,
 } from "@/generated/prisma/client";
 import { AuthError, hasRole } from "@/lib/auth/rbac";
@@ -1422,6 +1425,20 @@ export async function finalizeChampionship(params: {
         status: ChampionshipStatus.FINISHED,
         mvpPlayerId: resolvedMvpId,
         endDate: new Date(),
+      },
+    });
+
+    // Libera os valores mantidos em custódia (escrow) para o organizador após a conclusão
+    await tx.paymentTransaction.updateMany({
+      where: {
+        championshipId: championship.id,
+        type: TransactionType.CHAMPIONSHIP_REGISTRATION,
+        status: TransactionStatus.PAID,
+        escrowStatus: EscrowStatus.HELD_IN_ESCROW,
+      },
+      data: {
+        escrowStatus: EscrowStatus.RELEASED,
+        releasedAt: new Date(),
       },
     });
 

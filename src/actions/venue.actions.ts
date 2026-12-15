@@ -30,6 +30,7 @@ import {
   createFeedPostSchema,
   createVenueSchema,
   deleteFeedCommentSchema,
+  deleteFeedPostSchema,
   listFeedPostsSchema,
   searchVenuesSchema,
   toggleFeedLikeSchema,
@@ -38,6 +39,7 @@ import {
   type CreateFeedPostInput,
   type CreateVenueInput,
   type DeleteFeedCommentInput,
+  type DeleteFeedPostInput,
   type ListFeedPostsInput,
   type SearchVenuesInput,
   type ToggleFeedLikeInput,
@@ -536,5 +538,57 @@ export async function deleteFeedCommentAction(
     };
   } catch (error) {
     return handleActionError<{ commentId: string }>(error);
+  }
+}
+
+/**
+ * Exclui uma publicação do feed (permitido ao autor do post ou administrador).
+ */
+export async function deleteFeedPostAction(
+  rawInput: DeleteFeedPostInput
+): Promise<ActionResult<{ postId: string }>> {
+  try {
+    const currentUser = await requireUser({ mode: "throw" });
+    const input = deleteFeedPostSchema.parse(rawInput);
+
+    const post = await prisma.feedPost.findUnique({
+      where: { id: input.postId },
+      select: {
+        id: true,
+        authorId: true,
+      },
+    });
+
+    if (!post) {
+      return {
+        success: false,
+        error: "Publicação não encontrada.",
+      };
+    }
+
+    const isAuthor = post.authorId === currentUser.id;
+    const isAdmin = hasRole(currentUser, UserRole.ADMIN, {
+      allowAdminOverride: false,
+    });
+
+    if (!isAuthor && !isAdmin) {
+      throw new AuthError(
+        "FORBIDDEN",
+        "Você não tem permissão para excluir esta publicação."
+      );
+    }
+
+    await prisma.feedPost.delete({
+      where: { id: post.id },
+    });
+
+    revalidatePath("/feed");
+
+    return {
+      success: true,
+      data: { postId: post.id },
+    };
+  } catch (error) {
+    return handleActionError<{ postId: string }>(error);
   }
 }

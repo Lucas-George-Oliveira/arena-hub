@@ -6,14 +6,18 @@ export type StorageBucket =
   | "team-logos"
   | "venue-photos"
   | "feed-posts"
-  | "championship-banners";
+  | "championship-banners"
+  | "verification-docs";
 
 const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
   "image/jpg",
+  "image/pjpeg",
   "image/png",
   "image/webp",
 ] as const;
+
+const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
@@ -44,11 +48,13 @@ export async function uploadPublicImage(params: {
 }): Promise<{ publicUrl: string; path: string }> {
   const { bucket, folder, file } = params;
 
-  if (
-    !ALLOWED_IMAGE_MIME_TYPES.includes(
-      file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number]
-    )
-  ) {
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const isValidMime = ALLOWED_IMAGE_MIME_TYPES.includes(
+    file.type.toLowerCase() as (typeof ALLOWED_IMAGE_MIME_TYPES)[number]
+  );
+  const isValidExt = ALLOWED_EXTENSIONS.has(ext);
+
+  if (!isValidMime && !isValidExt) {
     throw new Error(
       "Formato de arquivo inválido. Envie apenas imagens JPG, PNG ou WEBP."
     );

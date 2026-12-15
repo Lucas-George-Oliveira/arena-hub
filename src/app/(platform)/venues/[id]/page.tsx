@@ -7,6 +7,7 @@ import type { VenueAmenitiesState } from "@/components/shared/venue-form";
 import {
   BoostStatus,
   ChampionshipStatus,
+  ReviewTargetType,
   UserRole,
 } from "@/generated/prisma/client";
 import { hasRole, requireUser } from "@/lib/auth/rbac";
@@ -41,7 +42,7 @@ export default async function VenueDetailPage({
     notFound();
   }
 
-  const [venueSports, allSports, activeBoost, hostedChampionships] =
+  const [venueSports, allSports, activeBoost, hostedChampionships, venueReviews] =
     await Promise.all([
       prisma.venueSport.findMany({
         where: { venueId: venue.id },
@@ -73,6 +74,24 @@ export default async function VenueDetailPage({
         orderBy: { startDate: "asc" },
         take: 10,
       }),
+      prisma.entityReview.findMany({
+        where: {
+          targetType: ReviewTargetType.VENUE,
+          targetVenueId: venue.id,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        include: {
+          reviewer: {
+            select: {
+              id: true,
+              fullName: true,
+              username: true,
+              avatarUrl: true,
+            },
+          },
+        },
+      }),
     ]);
 
   const isOwner =
@@ -95,6 +114,8 @@ export default async function VenueDetailPage({
     whatsapp: venue.whatsapp,
     isVerified: venue.isVerified,
     isBoosted: Boolean(activeBoost),
+    ratingAvg: venue.ratingAvg,
+    ratingCount: venue.ratingCount,
     amenities:
       venue.amenities && typeof venue.amenities === "object"
         ? (venue.amenities as Partial<VenueAmenitiesState>)
@@ -116,12 +137,26 @@ export default async function VenueDetailPage({
     })),
   };
 
+  const myReview = venueReviews.find((r) => r.reviewerId === user.id);
+
   return (
     <VenueDetailClient
       venue={serializedVenue}
       isOwner={isOwner}
       currentUserId={user.id}
       allSports={allSports}
+      reviews={venueReviews.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt.toISOString(),
+        reviewer: r.reviewer,
+      }))}
+      myReview={
+        myReview
+          ? { rating: myReview.rating, comment: myReview.comment ?? "" }
+          : undefined
+      }
     />
   );
 }

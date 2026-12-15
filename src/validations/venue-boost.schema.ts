@@ -246,6 +246,10 @@ export const deleteFeedCommentSchema = z.object({
   commentId: z.string().trim().min(1, "ID do comentário obrigatório."),
 });
 
+export const deleteFeedPostSchema = z.object({
+  postId: z.string().trim().min(1, "ID da publicação obrigatório."),
+});
+
 export const createBoostCampaignSchema = z
   .object({
     targetType: z.enum(BOOST_TARGET_TYPES),
@@ -285,6 +289,7 @@ export type ListFeedPostsInput = z.infer<typeof listFeedPostsSchema>;
 export type ToggleFeedLikeInput = z.infer<typeof toggleFeedLikeSchema>;
 export type CreateFeedCommentInput = z.infer<typeof createFeedCommentSchema>;
 export type DeleteFeedCommentInput = z.infer<typeof deleteFeedCommentSchema>;
+export type DeleteFeedPostInput = z.infer<typeof deleteFeedPostSchema>;
 export type CreateBoostCampaignInput = z.infer<
   typeof createBoostCampaignSchema
 >;

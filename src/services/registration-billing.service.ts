@@ -1,6 +1,7 @@
 import {
   BoostStatus,
   ChampionshipStatus,
+  EscrowStatus,
   Prisma,
   RegistrationStatus,
   TeamMemberStatus,
@@ -16,7 +17,10 @@ import {
 import { prisma } from "@/lib/prisma";
 import { assertTeamChampionshipGeographicEligibility } from "@/services/championship.service";
 import { activateBoostCampaign } from "@/services/feed-boost.service";
-import { assertTeamManager } from "@/services/matchmaking.service";
+import {
+  assertTeamManager,
+  assertTeamMembersNoChampionshipConflict,
+} from "@/services/matchmaking.service";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -160,6 +164,8 @@ export async function registerTeamInChampionship(params: {
 
   assertTeamChampionshipGeographicEligibility(team, championship);
 
+  await assertTeamMembersNoChampionshipConflict(team.id, championship.id);
+
   if (activeMembersCount < 1) {
     throw new Error(
       "A equipe precisa ter pelo menos 1 atleta ativo no elenco para realizar inscrição."
@@ -230,8 +236,10 @@ export async function registerTeamInChampionship(params: {
       data: {
         payerId: actor.id,
         recipientUserId: championship.organizerId,
+        championshipId: championship.id,
         type: TransactionType.CHAMPIONSHIP_REGISTRATION,
         status: TransactionStatus.PENDING,
+        escrowStatus: EscrowStatus.NONE,
         provider: process.env.PAYMENT_PROVIDER ?? "mock",
         grossAmountCents: feeBreakdown.grossAmountCents,
         platformFeeCents: feeBreakdown.platformFeeCents,
@@ -343,10 +351,20 @@ export async function settlePaymentTransactionStatus(params: {
       };
     }
 
+    const nextEscrowStatus =
+      transaction.type === TransactionType.CHAMPIONSHIP_REGISTRATION
+        ? targetStatus === TransactionStatus.PAID
+          ? EscrowStatus.HELD_IN_ESCROW
+          : targetStatus === TransactionStatus.REFUNDED
+            ? EscrowStatus.REFUNDED
+            : transaction.escrowStatus
+        : transaction.escrowStatus;
+
     const updatedTx = await tx.paymentTransaction.update({
       where: { id: transaction.id },
       data: {
         status: targetStatus,
+        escrowStatus: nextEscrowStatus,
         paidAt:
           targetStatus === TransactionStatus.PAID
             ? (paidAt ?? new Date())

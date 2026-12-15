@@ -562,6 +562,9 @@ export async function getLocalRankings(params: {
         avatarUrl: true,
         city: true,
         state: true,
+        isVerifiedOrganizer: true,
+        organizerRatingAvg: true,
+        organizerRatingCount: true,
         _count: {
           select: {
             organizedChamps: {

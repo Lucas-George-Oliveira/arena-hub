@@ -7,25 +7,43 @@ import {
   AlertCircle,
   Award,
   Calendar,
+  Check,
   CheckCircle2,
+  Clock,
   Edit3,
   ImagePlus,
   Loader2,
   MapPin,
   Medal,
+  MessageSquare,
   Plus,
   Shield,
+  ShieldCheck,
+  Star,
   Trophy,
+  Upload,
   UserCheck,
+  UserMinus,
+  UserPlus,
 } from "lucide-react";
 import {
   manageUserRoleAction,
   updateProfileAction,
   upsertPlayerSportProfileAction,
 } from "@/actions/profile.actions";
+import {
+  removeFriendAction,
+  respondFriendRequestAction,
+  sendFriendRequestAction,
+} from "@/actions/social.actions";
+import { submitVerificationRequestAction } from "@/actions/verification.actions";
+import {
+  EntityReviewsSection,
+  type EntityReviewItem,
+} from "@/components/shared/entity-reviews-section";
 import { LocationSelect } from "@/components/shared/location-select";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -36,6 +54,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { VerificationType } from "@/generated/prisma/client";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import {
   BRAZILIAN_STATES,
@@ -77,6 +96,7 @@ export interface ProfileTeamMembershipItem {
   jerseyNumber: number | null;
   teamId: string;
   teamName: string;
+  teamRatingPoints: number;
   sportName: string;
 }
 
@@ -105,6 +125,9 @@ export interface ProfileDetailData {
   state: string;
   role: string;
   roles: string[];
+  isVerifiedOrganizer?: boolean;
+  organizerRatingAvg?: number;
+  organizerRatingCount?: number;
   totals: {
     matchesPlayed: number;
     wins: number;
@@ -123,10 +146,28 @@ export interface ProfileDetailData {
   recentMatches: ProfileRecentMatchItem[];
 }
 
+import type { RelationshipState } from "@/services/social.service";
+
+export interface ProfileVerificationItem {
+  id: string;
+  type: string;
+  status: string;
+  legalName: string;
+  rejectionReason: string | null;
+  createdAt: string;
+}
+
 interface ProfileDetailClientProps {
   profile: ProfileDetailData;
   isOwnProfile: boolean;
   allSports: Array<{ id: string; name: string }>;
+  relationship?: RelationshipState;
+  friendshipId?: string | null;
+  canSendMessage?: boolean;
+  canViewStats?: boolean;
+  organizerReviews?: EntityReviewItem[];
+  myOrganizerReview?: { rating: number; comment: string };
+  verificationRequests?: ProfileVerificationItem[];
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -134,6 +175,13 @@ const ROLE_LABELS: Record<string, string> = {
   ORGANIZER: "Organizador de Campeonatos",
   VENUE_OWNER: "Proprietário de Arena",
   ADMIN: "Administrador",
+};
+
+const TEAM_MEMBER_ROLE_LABELS: Record<string, string> = {
+  CAPTAIN: "Capitão",
+  CO_CAPTAIN: "Sub-Capitão",
+  COACH: "Técnico",
+  MEMBER: "Atleta",
 };
 
 const SKILL_LABELS: Record<string, string> = {
@@ -147,8 +195,37 @@ export function ProfileDetailClient({
   profile,
   isOwnProfile,
   allSports,
+  relationship = "SELF",
+  friendshipId = null,
+  canSendMessage = false,
+  canViewStats = true,
+  organizerReviews = [],
+  myOrganizerReview,
+  verificationRequests = [],
 }: ProfileDetailClientProps) {
   const router = useRouter();
+  const [relationState, setRelationState] =
+    useState<RelationshipState>(relationship);
+  const [activeFriendshipId, setActiveFriendshipId] = useState<string | null>(
+    friendshipId
+  );
+  const [isUpdatingFriend, setIsUpdatingFriend] = useState(false);
+
+  // Credenciamento burocrático (Organizador / Arena)
+  const [showVerificationForm, setShowVerificationForm] = useState(false);
+  const [verType, setVerType] = useState<VerificationType>(
+    VerificationType.ORGANIZER
+  );
+  const [verLegalName, setVerLegalName] = useState(profile.fullName);
+  const [verDocument, setVerDocument] = useState("");
+  const [verPhone, setVerPhone] = useState("");
+  const [verState, setVerState] = useState(profile.state);
+  const [verCity, setVerCity] = useState(profile.city);
+  const [verAddress, setVerAddress] = useState("");
+  const [verProofPath, setVerProofPath] = useState("");
+  const [verNotes, setVerNotes] = useState("");
+  const [isUploadingVerDoc, setIsUploadingVerDoc] = useState(false);
+  const [isSubmittingVer, setIsSubmittingVer] = useState(false);
 
   // Edição de dados pessoais
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -180,6 +257,15 @@ export function ProfileDetailClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const coachedTeams = profile.teams.filter((tm) => tm.role === "COACH");
+  const coachAverageRating =
+    coachedTeams.length > 0
+      ? Math.round(
+          coachedTeams.reduce((acc, tm) => acc + tm.teamRatingPoints, 0) /
+            coachedTeams.length
+        )
+      : null;
+
   async function handleUploadAvatar(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -202,6 +288,116 @@ export function ProfileDetailClient({
       );
     } finally {
       setIsUploadingAvatar(false);
+    }
+  }
+
+  async function handleFriendAction(
+    action: "ADD" | "ACCEPT" | "REMOVE"
+  ) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsUpdatingFriend(true);
+    try {
+      if (action === "ADD") {
+        const res = await sendFriendRequestAction({ targetUserId: profile.id });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        setActiveFriendshipId(res.data.friendshipId);
+        setRelationState(
+          res.data.status === "ACCEPTED" ? "FRIENDS" : "PENDING_SENT"
+        );
+        setSuccessMessage(
+          res.data.status === "ACCEPTED"
+            ? "Vocês agora são amigos!"
+            : "Solicitação de amizade enviada!"
+        );
+      } else if (action === "ACCEPT" && activeFriendshipId) {
+        const res = await respondFriendRequestAction({
+          friendshipId: activeFriendshipId,
+          decision: "ACCEPT",
+        });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        setRelationState("FRIENDS");
+        setSuccessMessage("Solicitação de amizade aceita!");
+      } else if (action === "REMOVE") {
+        const res = await removeFriendAction({ targetUserId: profile.id });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        setRelationState("NONE");
+        setActiveFriendshipId(null);
+        setSuccessMessage("Vínculo de amizade removido.");
+      }
+      router.refresh();
+    } finally {
+      setIsUpdatingFriend(false);
+    }
+  }
+
+  async function handleUploadVerificationDoc(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setErrorMessage(null);
+    setIsUploadingVerDoc(true);
+    try {
+      const uploaded = await uploadPublicImage({
+        bucket: "verification-docs",
+        folder: profile.id,
+        file,
+      });
+      setVerProofPath(uploaded.path);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar o comprovante."
+      );
+    } finally {
+      setIsUploadingVerDoc(false);
+    }
+  }
+
+  async function handleSubmitVerification(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsSubmittingVer(true);
+    try {
+      const res = await submitVerificationRequestAction({
+        type: verType,
+        legalName: verLegalName,
+        documentNumber: verDocument,
+        phone: verPhone,
+        city: verCity,
+        state: verState as (typeof BRAZILIAN_STATES)[number],
+        address: verAddress.trim() || null,
+        documentProofUrl: verProofPath,
+        notes: verNotes.trim() || null,
+      });
+      if (!res.success) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setShowVerificationForm(false);
+      setVerDocument("");
+      setVerProofPath("");
+      setVerNotes("");
+      setSuccessMessage(
+        "Solicitação de credenciamento enviada! Nossa equipe analisará seus dados em breve."
+      );
+      router.refresh();
+    } finally {
+      setIsSubmittingVer(false);
     }
   }
 
@@ -361,11 +557,24 @@ export function ProfileDetailClient({
                     {ROLE_LABELS[r] ?? r}
                   </Badge>
                 ))}
+                {profile.isVerifiedOrganizer && (
+                  <Badge className="gap-1 bg-emerald-600 text-[11px] text-white">
+                    <ShieldCheck className="h-3 w-3" />
+                    Organizador Verificado
+                  </Badge>
+                )}
+                {(profile.organizerRatingCount ?? 0) > 0 && (
+                  <Badge variant="secondary" className="gap-1 text-[11px]">
+                    <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                    {(profile.organizerRatingAvg ?? 0).toFixed(1)} (
+                    {profile.organizerRatingCount})
+                  </Badge>
+                )}
               </div>
             </div>
           </div>
 
-          {isOwnProfile && (
+          {isOwnProfile ? (
             <Button
               type="button"
               size="sm"
@@ -376,11 +585,91 @@ export function ProfileDetailClient({
               <Edit3 className="h-3.5 w-3.5" />
               <span>{isEditingProfile ? "Cancelar" : "Editar Perfil"}</span>
             </Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {relationState === "NONE" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleFriendAction("ADD")}
+                  disabled={isUpdatingFriend}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  {isUpdatingFriend ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <UserPlus className="h-3.5 w-3.5" />
+                  )}
+                  Adicionar Amigo
+                </Button>
+              )}
+
+              {relationState === "PENDING_SENT" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleFriendAction("REMOVE")}
+                  disabled={isUpdatingFriend}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Solicitado (Cancelar)
+                </Button>
+              )}
+
+              {relationState === "PENDING_RECEIVED" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleFriendAction("ACCEPT")}
+                  disabled={isUpdatingFriend}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Aceitar Amizade
+                </Button>
+              )}
+
+              {relationState === "FRIENDS" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleFriendAction("REMOVE")}
+                  disabled={isUpdatingFriend}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <UserMinus className="h-3.5 w-3.5" />
+                  Amigos
+                </Button>
+              )}
+
+              {canSendMessage && (
+                <Link
+                  href={`/messages?with=${profile.id}`}
+                  className={buttonVariants({
+                    size: "sm",
+                    variant: "outline",
+                    className: "gap-1.5 text-xs",
+                  })}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Enviar Mensagem
+                </Link>
+              )}
+            </div>
           )}
         </CardHeader>
 
         {/* Resumo de Estatísticas Totais */}
         <CardContent className="border-t pt-4">
+          {!canViewStats ? (
+            <p className="rounded-lg border bg-muted/20 p-3 text-center text-xs text-muted-foreground">
+              Este usuário optou por manter suas estatísticas visíveis apenas para
+              amigos aceitos.
+            </p>
+          ) : (
           <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-5">
             <div className="rounded-lg border bg-muted/20 p-2.5">
               <p className="text-lg font-extrabold">
@@ -413,6 +702,7 @@ export function ProfileDetailClient({
               <p className="text-[11px] text-muted-foreground">Títulos</p>
             </div>
           </div>
+          )}
         </CardContent>
       </Card>
 
@@ -545,51 +835,286 @@ export function ProfileDetailClient({
         </Card>
       )}
 
-      {/* Ativação de Papéis Operacionais (Organizador / Proprietário de Arena) */}
+      {/* Ativação e Credenciamento de Papéis Operacionais */}
       {isOwnProfile && (
         <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <UserCheck className="h-4 w-4 text-primary" />
-              <CardTitle className="text-base">
-                Papéis Operacionais na Plataforma
-              </CardTitle>
+          <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-primary" />
+                <CardTitle className="text-base">
+                  Papéis & Credenciamento na Plataforma
+                </CardTitle>
+              </div>
+              <CardDescription>
+                Alterne seu papel ativo ou solicite credenciamento (CPF/CNPJ +
+                documento) para organizar campeonatos ou cadastrar arenas.
+              </CardDescription>
             </div>
-            <CardDescription>
-              Habilite módulos extras na sua conta para criar campeonatos ou
-              cadastrar suas quadras/arenas.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2.5">
-            {SELF_ASSIGNABLE_ROLES.map((roleKey) => {
-              const hasThisRole = profile.roles.includes(roleKey);
-              const isBusy = busyRole === roleKey;
 
-              return (
-                <Button
-                  key={roleKey}
-                  type="button"
-                  size="sm"
-                  variant={hasThisRole ? "secondary" : "outline"}
-                  disabled={isBusy}
-                  onClick={() => handleEnableRole(roleKey)}
-                  className="gap-1.5 text-xs"
-                >
-                  {isBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : hasThisRole ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {hasThisRole
-                      ? `${ROLE_LABELS[roleKey]} (Ativo)`
-                      : `Ativar ${ROLE_LABELS[roleKey]}`}
-                  </span>
-                </Button>
-              );
-            })}
+            {(!profile.roles.includes("ORGANIZER") ||
+              !profile.roles.includes("VENUE_OWNER")) && (
+              <Button
+                type="button"
+                size="sm"
+                variant={showVerificationForm ? "secondary" : "default"}
+                onClick={() => setShowVerificationForm((prev) => !prev)}
+                className="shrink-0 gap-1.5 text-xs"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {showVerificationForm
+                  ? "Fechar Formulário"
+                  : "Solicitar Credenciamento"}
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-2.5">
+              {SELF_ASSIGNABLE_ROLES.map((roleKey) => {
+                const hasThisRole = profile.roles.includes(roleKey);
+                const isBusy = busyRole === roleKey;
+                const canDirectToggle = roleKey === "PLAYER" || hasThisRole;
+
+                return (
+                  <Button
+                    key={roleKey}
+                    type="button"
+                    size="sm"
+                    variant={
+                      profile.role === roleKey
+                        ? "default"
+                        : hasThisRole
+                          ? "secondary"
+                          : "outline"
+                    }
+                    disabled={isBusy}
+                    onClick={() => {
+                      if (canDirectToggle) {
+                        void handleEnableRole(roleKey);
+                      } else {
+                        setVerType(
+                          roleKey === "ORGANIZER"
+                            ? VerificationType.ORGANIZER
+                            : VerificationType.VENUE_OWNER
+                        );
+                        setShowVerificationForm(true);
+                      }
+                    }}
+                    className="gap-1.5 text-xs"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : hasThisRole ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {profile.role === roleKey
+                        ? `${ROLE_LABELS[roleKey]} (Principal)`
+                        : hasThisRole
+                          ? `Definir ${ROLE_LABELS[roleKey]} como Principal`
+                          : `Credenciar como ${ROLE_LABELS[roleKey]}`}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+
+            {verificationRequests.length > 0 && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Histórico de Solicitações de Credenciamento:
+                </p>
+                {verificationRequests.map((vr) => (
+                  <div
+                    key={vr.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-2.5 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold">
+                        {vr.type === "ORGANIZER"
+                          ? "Organizador de Campeonatos"
+                          : "Proprietário de Arena"}
+                      </span>{" "}
+                      • {vr.legalName}
+                      {vr.rejectionReason && (
+                        <p className="mt-0.5 text-destructive">
+                          Motivo: {vr.rejectionReason}
+                        </p>
+                      )}
+                    </div>
+                    <Badge
+                      variant={
+                        vr.status === "APPROVED"
+                          ? "default"
+                          : vr.status === "REJECTED"
+                            ? "destructive"
+                            : "secondary"
+                      }
+                      className="text-[10px]"
+                    >
+                      {vr.status === "APPROVED"
+                        ? "Aprovado"
+                        : vr.status === "REJECTED"
+                          ? "Rejeitado"
+                          : "Em Análise"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {showVerificationForm && (
+              <form
+                onSubmit={handleSubmitVerification}
+                className="space-y-3 rounded-lg border border-primary/30 bg-muted/20 p-4"
+              >
+                <p className="text-xs font-bold text-foreground">
+                  Formulário de Credenciamento (Análise pela Administração)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Função Solicitada *</Label>
+                    <select
+                      value={verType}
+                      onChange={(e) =>
+                        setVerType(e.target.value as VerificationType)
+                      }
+                      disabled={isSubmittingVer}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                    >
+                      {!profile.roles.includes("ORGANIZER") && (
+                        <option value={VerificationType.ORGANIZER}>
+                          Organizador de Campeonatos
+                        </option>
+                      )}
+                      {!profile.roles.includes("VENUE_OWNER") && (
+                        <option value={VerificationType.VENUE_OWNER}>
+                          Proprietário de Arena / Quadra
+                        </option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      Nome Completo / Razão Social *
+                    </Label>
+                    <Input
+                      value={verLegalName}
+                      onChange={(e) => setVerLegalName(e.target.value)}
+                      required
+                      disabled={isSubmittingVer}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">CPF ou CNPJ *</Label>
+                    <Input
+                      placeholder="Somente números ou formatado"
+                      value={verDocument}
+                      onChange={(e) => setVerDocument(e.target.value)}
+                      required
+                      disabled={isSubmittingVer}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">Telefone / WhatsApp *</Label>
+                    <Input
+                      placeholder="(62) 99999-9999"
+                      value={verPhone}
+                      onChange={(e) => setVerPhone(e.target.value)}
+                      required
+                      disabled={isSubmittingVer}
+                    />
+                  </div>
+                </div>
+
+                <LocationSelect
+                  stateValue={verState}
+                  cityValue={verCity}
+                  onStateChange={(uf) => {
+                    setVerState(uf);
+                    setVerCity("");
+                  }}
+                  onCityChange={setVerCity}
+                  disabled={isSubmittingVer}
+                />
+
+                <div className="space-y-1">
+                  <Label className="text-xs">
+                    Endereço Comercial / Referência (Opcional)
+                  </Label>
+                  <Input
+                    value={verAddress}
+                    onChange={(e) => setVerAddress(e.target.value)}
+                    disabled={isSubmittingVer}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">
+                    Documento com Foto ou Comprovante da Arena (Envio Privado) *
+                  </Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label
+                      htmlFor="verDocUpload"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                    >
+                      {isUploadingVerDoc ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {verProofPath
+                          ? "Documento Anexado (Trocar)"
+                          : "Selecionar Imagem (JPG/PNG/WEBP)"}
+                      </span>
+                    </Label>
+                    {verProofPath && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Arquivo carregado com segurança
+                      </Badge>
+                    )}
+                    <input
+                      id="verDocUpload"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadVerificationDoc}
+                      className="sr-only"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">
+                    Observações / Links de Torneios ou Redes Sociais (Opcional)
+                  </Label>
+                  <Input
+                    value={verNotes}
+                    onChange={(e) => setVerNotes(e.target.value)}
+                    disabled={isSubmittingVer}
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isSubmittingVer || isUploadingVerDoc || !verProofPath}
+                    className="gap-1.5 text-xs"
+                  >
+                    {isSubmittingVer && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    Enviar para Aprovação
+                  </Button>
+                </div>
+              </form>
+            )}
           </CardContent>
         </Card>
       )}
@@ -795,6 +1320,21 @@ export function ProfileDetailClient({
             </div>
           </CardHeader>
           <CardContent className="space-y-2.5">
+            {coachAverageRating !== null && (
+              <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs">
+                <div>
+                  <p className="font-bold text-foreground">
+                    Nota como Técnico ({coachedTeams.length}{" "}
+                    {coachedTeams.length === 1 ? "equipe" : "equipes"})
+                  </p>
+                  <p className="text-muted-foreground">
+                    Média oficial de rating das equipes treinadas
+                  </p>
+                </div>
+                <Badge className="font-mono">{coachAverageRating} RP</Badge>
+              </div>
+            )}
+
             {profile.teams.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Este atleta não está vinculado a nenhuma equipe ativa.
@@ -809,7 +1349,11 @@ export function ProfileDetailClient({
                   <div>
                     <p className="font-bold text-foreground">{tm.teamName}</p>
                     <p className="text-muted-foreground">
-                      {tm.sportName} • {tm.role}
+                      {tm.sportName} •{" "}
+                      {TEAM_MEMBER_ROLE_LABELS[tm.role] ?? tm.role}
+                      {tm.role === "COACH"
+                        ? ` • Nota equipe: ${tm.teamRatingPoints} RP`
+                        : ""}
                     </p>
                   </div>
                   {tm.jerseyNumber !== null && (
@@ -872,6 +1416,21 @@ export function ProfileDetailClient({
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {(profile.roles.includes("ORGANIZER") ||
+        organizerReviews.length > 0) && (
+        <EntityReviewsSection
+          title="Reputação e Avaliações como Organizador"
+          targetType="ORGANIZER"
+          targetUserId={profile.id}
+          ratingAvg={profile.organizerRatingAvg ?? 0}
+          ratingCount={profile.organizerRatingCount ?? organizerReviews.length}
+          reviews={organizerReviews}
+          canReview={!isOwnProfile}
+          initialMyRating={myOrganizerReview?.rating}
+          initialMyComment={myOrganizerReview?.comment}
+        />
       )}
     </div>
   );

@@ -6,6 +6,7 @@ import { UserRole, type User } from "@/generated/prisma/client";
 import {
   AuthError,
   getSessionAuthUser,
+  hasRole,
   requireUser,
 } from "@/lib/auth/rbac";
 import { resolveOfficialCityName } from "@/lib/geo/brazil-locations";
@@ -117,14 +118,8 @@ export async function completeOnboardingAction(
       };
     }
 
-    const uniqueRolesSet = new Set<UserRole>([
-      input.primaryRole as UserRole,
-      ...(input.additionalRoles as UserRole[]),
-    ]);
-
-    if (input.sportProfiles.length > 0) {
-      uniqueRolesSet.add(UserRole.PLAYER);
-    }
+    // Novos cadastros iniciam apenas como PLAYER; papéis de Organizador e Dono de Arena exigem credenciamento aprovado
+    const uniqueRolesSet = new Set<UserRole>([UserRole.PLAYER]);
 
     const activeSports =
       input.sportProfiles.length > 0
@@ -158,7 +153,7 @@ export async function completeOnboardingAction(
           state: resolvedLocation.state,
           bio: input.bio ?? null,
           avatarUrl: input.avatarUrl ?? null,
-          role: input.primaryRole as UserRole,
+          role: UserRole.PLAYER,
           roles: Array.from(uniqueRolesSet),
         },
       });
@@ -351,6 +346,23 @@ export async function manageUserRoleAction(
     const currentUser = await requireUser({ mode: "throw" });
     const input = manageUserRoleSchema.parse(rawInput);
     const targetRole = input.role as UserRole;
+    const isAdmin = hasRole(currentUser, UserRole.ADMIN, {
+      allowAdminOverride: false,
+    });
+    const alreadyHasRole = currentUser.roles.includes(targetRole);
+
+    if (
+      (targetRole === UserRole.ORGANIZER ||
+        targetRole === UserRole.VENUE_OWNER) &&
+      !alreadyHasRole &&
+      !isAdmin
+    ) {
+      return {
+        success: false,
+        error:
+          "Para habilitar o perfil de Organizador ou Proprietário de Arena, envie sua solicitação de credenciamento com CPF/CNPJ e comprovante.",
+      };
+    }
 
     const rolesSet = new Set<UserRole>([
       currentUser.role,

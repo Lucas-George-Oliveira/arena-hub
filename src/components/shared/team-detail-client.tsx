@@ -30,6 +30,7 @@ import {
   createFriendlyChallengeAction,
 } from "@/actions/friendly.actions";
 import {
+  deleteTeamAction,
   inviteTeamMemberAction,
   leaveTeamAction,
   respondTeamMembershipAction,
@@ -245,10 +246,22 @@ export function TeamDetailClient({
   // Estado de convite de jogador (Capitão/Co-Capitão)
   const [inviteTarget, setInviteTarget] = useState("");
   const [invitePosition, setInvitePosition] = useState("");
-  const [inviteRole, setInviteRole] = useState<"MEMBER" | "CO_CAPTAIN">(
-    "MEMBER"
-  );
+  const [inviteRole, setInviteRole] = useState<
+    "MEMBER" | "CO_CAPTAIN" | "COACH"
+  >("MEMBER");
   const [isInviting, setIsInviting] = useState(false);
+
+  // Estado de edição de membro do elenco
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [memberEditRole, setMemberEditRole] = useState<
+    "CAPTAIN" | "CO_CAPTAIN" | "COACH" | "MEMBER"
+  >("MEMBER");
+  const [memberEditPosition, setMemberEditPosition] = useState("");
+  const [memberEditJersey, setMemberEditJersey] = useState("");
+  const [isUpdatingMember, setIsUpdatingMember] = useState(false);
+
+  // Estado de exclusão da equipe
+  const [isDeletingTeam, setIsDeletingTeam] = useState(false);
 
   // Estado de resposta ao convite recebido (Atleta convidado)
   const [isRespondingInvite, setIsRespondingInvite] = useState(false);
@@ -472,6 +485,85 @@ export function TeamDetailClient({
       router.refresh();
     } finally {
       setIsSavingTeam(false);
+    }
+  }
+
+  function startEditingMember(member: TeamMemberItem) {
+    setEditingMemberId(member.id);
+    setMemberEditRole(
+      (member.role as "CAPTAIN" | "CO_CAPTAIN" | "COACH" | "MEMBER") ||
+        "MEMBER"
+    );
+    setMemberEditPosition(member.position ?? "");
+    setMemberEditJersey(
+      typeof member.jerseyNumber === "number" ? String(member.jerseyNumber) : ""
+    );
+  }
+
+  async function handleSaveMemberEdit(membershipId: string) {
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setIsUpdatingMember(true);
+
+    try {
+      const parsedJersey = memberEditJersey.trim()
+        ? Number.parseInt(memberEditJersey.trim(), 10)
+        : null;
+
+      if (
+        parsedJersey !== null &&
+        (Number.isNaN(parsedJersey) || parsedJersey < 0 || parsedJersey > 999)
+      ) {
+        setFeedbackError("Informe um número de camisa válido entre 0 e 999.");
+        return;
+      }
+
+      const result = await updateTeamMemberAction({
+        membershipId,
+        role: memberEditRole,
+        position: memberEditPosition.trim() || null,
+        jerseyNumber: parsedJersey,
+        removeMember: false,
+      });
+
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      setEditingMemberId(null);
+      setFeedbackSuccess("Dados do integrante atualizados!");
+      router.refresh();
+    } finally {
+      setIsUpdatingMember(false);
+    }
+  }
+
+  async function handleDeleteTeam() {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Tem certeza que deseja excluir definitivamente a equipe "${team.name}"? Esta ação não pode ser desfeita.`
+      )
+    ) {
+      return;
+    }
+
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    setIsDeletingTeam(true);
+
+    try {
+      const result = await deleteTeamAction({ teamId: team.id });
+      if (!result.success) {
+        setFeedbackError(result.error);
+        return;
+      }
+
+      router.push("/teams");
+      router.refresh();
+    } finally {
+      setIsDeletingTeam(false);
     }
   }
 
@@ -941,24 +1033,46 @@ export function TeamDetailClient({
               </div>
             </CardContent>
 
-            <CardFooter className="justify-end gap-2 border-t pt-4">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setEditTeamOpen(false)}
-                disabled={isSavingTeam}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isSavingTeam || isUploadingEditLogo}
-                className="font-semibold"
-              >
-                {isSavingTeam ? "Salvando..." : "Salvar Alterações"}
-              </Button>
+            <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+              {isPrimaryCaptain ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleDeleteTeam}
+                  disabled={isDeletingTeam || isSavingTeam}
+                  className="gap-1.5"
+                >
+                  {isDeletingTeam ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Excluir Equipe</span>
+                </Button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditTeamOpen(false)}
+                  disabled={isSavingTeam}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSavingTeam || isUploadingEditLogo}
+                  className="font-semibold"
+                >
+                  {isSavingTeam ? "Salvando..." : "Salvar Alterações"}
+                </Button>
+              </div>
             </CardFooter>
           </form>
         </Card>
@@ -1345,80 +1459,169 @@ export function TeamDetailClient({
               {team.members.map((member) => {
                 const memberIsCaptain = member.role === "CAPTAIN";
                 const memberIsCoCaptain = member.role === "CO_CAPTAIN";
+                const memberIsCoach = member.role === "COACH";
                 const canRemoveThisMember =
                   isCaptain &&
                   !memberIsCaptain &&
                   member.userId !== currentUserId;
+                const isEditingThisMember = editingMemberId === member.id;
 
                 return (
                   <div
                     key={member.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3"
+                    className="space-y-3 rounded-lg border bg-background p-3"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
-                        {member.user.avatarUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={member.user.avatarUrl}
-                            alt={member.user.fullName}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span>
-                            {member.user.fullName.slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Link
-                            href={`/profile/${member.user.id}`}
-                            className="truncate text-sm font-semibold hover:underline"
-                          >
-                            {member.user.fullName}
-                          </Link>
-                          {memberIsCaptain && (
-                            <Badge variant="default" className="gap-1 text-[10px]">
-                              <Crown className="h-2.5 w-2.5" />
-                              <span>Capitão</span>
-                            </Badge>
-                          )}
-                          {memberIsCoCaptain && (
-                            <Badge variant="secondary" className="text-[10px]">
-                              Sub-Capitão
-                            </Badge>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
+                          {member.user.avatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={member.user.avatarUrl}
+                              alt={member.user.fullName}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span>
+                              {member.user.fullName.slice(0, 2).toUpperCase()}
+                            </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          @{member.user.username}
-                          {member.position ? ` • ${member.position}` : ""}
-                          {typeof member.jerseyNumber === "number"
-                            ? ` • #${member.jerseyNumber}`
-                            : ""}
-                        </p>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/profile/${member.user.id}`}
+                              className="truncate text-sm font-semibold hover:underline"
+                            >
+                              {member.user.fullName}
+                            </Link>
+                            {memberIsCaptain && (
+                              <Badge variant="default" className="gap-1 text-[10px]">
+                                <Crown className="h-2.5 w-2.5" />
+                                <span>Capitão</span>
+                              </Badge>
+                            )}
+                            {memberIsCoCaptain && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Sub-Capitão
+                              </Badge>
+                            )}
+                            {memberIsCoach && (
+                              <Badge variant="outline" className="text-[10px] border-primary/50 text-primary">
+                                Técnico
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            @{member.user.username}
+                            {member.position ? ` • ${member.position}` : ""}
+                            {typeof member.jerseyNumber === "number"
+                              ? ` • #${member.jerseyNumber}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {isCaptain && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() =>
+                              isEditingThisMember
+                                ? setEditingMemberId(null)
+                                : startEditingMember(member)
+                            }
+                            title="Editar função, posição ou camisa"
+                            className="text-muted-foreground hover:text-foreground"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </Button>
+                        )}
+
+                        {canRemoveThisMember && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() =>
+                              handleRemoveMember(member.id, member.user.fullName)
+                            }
+                            disabled={removingMembershipId === member.id}
+                            title="Remover integrante do elenco"
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            {removingMembershipId === member.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
+                          </Button>
+                        )}
                       </div>
                     </div>
 
-                    {canRemoveThisMember && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() =>
-                          handleRemoveMember(member.id, member.user.fullName)
-                        }
-                        disabled={removingMembershipId === member.id}
-                        title="Remover atleta do elenco"
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        {removingMembershipId === member.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                      </Button>
+                    {isCaptain && isEditingThisMember && (
+                      <div className="grid gap-2 border-t pt-3 sm:grid-cols-4">
+                        <select
+                          aria-label="Função"
+                          value={memberEditRole}
+                          onChange={(e) =>
+                            setMemberEditRole(
+                              e.target.value as
+                                | "CAPTAIN"
+                                | "CO_CAPTAIN"
+                                | "COACH"
+                                | "MEMBER"
+                            )
+                          }
+                          disabled={isUpdatingMember || memberIsCaptain}
+                          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                        >
+                          <option value="MEMBER">Atleta</option>
+                          <option value="CO_CAPTAIN">Sub-Capitão</option>
+                          <option value="COACH">Técnico</option>
+                          {isPrimaryCaptain && (
+                            <option value="CAPTAIN">
+                              Capitão (Transferir)
+                            </option>
+                          )}
+                        </select>
+
+                        <Input
+                          placeholder="Posição"
+                          value={memberEditPosition}
+                          onChange={(e) =>
+                            setMemberEditPosition(e.target.value)
+                          }
+                          maxLength={50}
+                          disabled={isUpdatingMember}
+                          className="h-8 text-xs"
+                        />
+
+                        <Input
+                          type="number"
+                          min={0}
+                          max={999}
+                          placeholder="Camisa #"
+                          value={memberEditJersey}
+                          onChange={(e) => setMemberEditJersey(e.target.value)}
+                          disabled={isUpdatingMember}
+                          className="h-8 text-xs"
+                        />
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isUpdatingMember}
+                          onClick={() => handleSaveMemberEdit(member.id)}
+                          className="h-8 text-xs font-semibold"
+                        >
+                          {isUpdatingMember ? "Salvando..." : "Salvar"}
+                        </Button>
+                      </div>
                     )}
                   </div>
                 );
@@ -1486,7 +1689,7 @@ export function TeamDetailClient({
                       value={inviteRole}
                       onChange={(e) =>
                         setInviteRole(
-                          e.target.value as "MEMBER" | "CO_CAPTAIN"
+                          e.target.value as "MEMBER" | "CO_CAPTAIN" | "COACH"
                         )
                       }
                       disabled={isInviting}
@@ -1494,6 +1697,7 @@ export function TeamDetailClient({
                     >
                       <option value="MEMBER">Atleta (Membro)</option>
                       <option value="CO_CAPTAIN">Sub-Capitão</option>
+                      <option value="COACH">Técnico da Equipe</option>
                     </select>
                   </div>
 

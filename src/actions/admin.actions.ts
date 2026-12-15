@@ -6,16 +6,26 @@ import {
   BoostStatus,
   BoostTargetType,
   ChampionshipStatus,
+  EscrowStatus,
   MatchStatus,
+  SupportTicketStatus,
   TransactionStatus,
   TransactionType,
   UserRole,
+  VerificationStatus,
+  VerificationType,
 } from "@/generated/prisma/client";
 import { AuthError, requireRole } from "@/lib/auth/rbac";
 import { getPaymentProvider } from "@/lib/payments/payment-provider";
 import { prisma } from "@/lib/prisma";
 import { activateBoostCampaign } from "@/services/feed-boost.service";
 import { settlePaymentTransactionStatus } from "@/services/registration-billing.service";
+import {
+  moderateSupportTicketSchema,
+  resolveVerificationRequestSchema,
+  type ModerateSupportTicketInput,
+  type ResolveVerificationRequestInput,
+} from "@/validations/verification-review.schema";
 
 export type ActionResult<T> =
   | { success: true; data: T }
@@ -576,5 +586,203 @@ export async function refundTransactionAction(
     return handleActionError<
       Awaited<ReturnType<typeof settlePaymentTransactionStatus>>
     >(error);
+  }
+}
+
+export async function releaseEscrowTransactionAction(transactionId: string) {
+  try {
+    await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+
+    const txRecord = await prisma.paymentTransaction.findUnique({
+      where: { id: transactionId },
+      select: { id: true, status: true, escrowStatus: true },
+    });
+
+    if (!txRecord || txRecord.status !== TransactionStatus.PAID) {
+      return {
+        success: false as const,
+        error: "Apenas transações pagas podem ter custódia liberada.",
+      };
+    }
+
+    if (
+      txRecord.escrowStatus !== EscrowStatus.HELD_IN_ESCROW &&
+      txRecord.escrowStatus !== EscrowStatus.DISPUTED
+    ) {
+      return {
+        success: false as const,
+        error: "Esta transação não possui saldo retido em custódia.",
+      };
+    }
+
+    await prisma.paymentTransaction.update({
+      where: { id: txRecord.id },
+      data: {
+        escrowStatus: EscrowStatus.RELEASED,
+        releasedAt: new Date(),
+      },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/championships");
+    return { success: true as const, data: { released: true } };
+  } catch (error) {
+    return handleActionError<{ released: boolean }>(error);
+  }
+}
+
+export async function resolveVerificationRequestAction(
+  rawInput: ResolveVerificationRequestInput
+) {
+  try {
+    const adminUser = await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+    const input = resolveVerificationRequestSchema.parse(rawInput);
+
+    const request = await prisma.verificationRequest.findUnique({
+      where: { id: input.requestId },
+      include: {
+        user: {
+          select: { id: true, role: true, roles: true },
+        },
+      },
+    });
+
+    if (!request) {
+      return {
+        success: false as const,
+        error: "Solicitação de credenciamento não encontrada.",
+      };
+    }
+
+    if (request.status !== VerificationStatus.PENDING) {
+      return {
+        success: false as const,
+        error: "Esta solicitação já foi analisada anteriormente.",
+      };
+    }
+
+    if (input.decision === "REJECT" && !input.rejectionReason?.trim()) {
+      return {
+        success: false as const,
+        error: "Informe o motivo da recusa para orientar o usuário.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.verificationRequest.update({
+        where: { id: request.id },
+        data: {
+          status:
+            input.decision === "APPROVE"
+              ? VerificationStatus.APPROVED
+              : VerificationStatus.REJECTED,
+          rejectionReason:
+            input.decision === "REJECT"
+              ? (input.rejectionReason?.trim() ?? null)
+              : null,
+          reviewedByAdminId: adminUser.id,
+          reviewedAt: new Date(),
+        },
+      });
+
+      if (input.decision === "APPROVE") {
+        const grantedRole =
+          request.type === VerificationType.ORGANIZER
+            ? UserRole.ORGANIZER
+            : UserRole.VENUE_OWNER;
+        const nextRoles = Array.from(
+          new Set<UserRole>([request.user.role, ...request.user.roles, grantedRole])
+        );
+
+        await tx.user.update({
+          where: { id: request.userId },
+          data: {
+            roles: nextRoles,
+            ...(request.type === VerificationType.ORGANIZER
+              ? { isVerifiedOrganizer: true }
+              : {}),
+          },
+        });
+      }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath(`/profile/${request.userId}`);
+    revalidatePath("/championships");
+    revalidatePath("/venues");
+
+    return {
+      success: true as const,
+      data: { decision: input.decision },
+    };
+  } catch (error) {
+    return handleActionError<{ decision: string }>(error);
+  }
+}
+
+export async function moderateSupportTicketAction(
+  rawInput: ModerateSupportTicketInput
+) {
+  try {
+    const adminUser = await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+    const input = moderateSupportTicketSchema.parse(rawInput);
+
+    const existing = await prisma.supportTicket.findUnique({
+      where: { id: input.ticketId },
+      select: { id: true, userId: true },
+    });
+
+    if (!existing) {
+      return { success: false as const, error: "Chamado não encontrado." };
+    }
+
+    const isDone =
+      input.status === SupportTicketStatus.RESOLVED ||
+      input.status === SupportTicketStatus.CLOSED;
+
+    await prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: {
+        status: input.status,
+        adminResponse: input.adminResponse,
+        resolvedByAdminId: isDone ? adminUser.id : null,
+        resolvedAt: isDone ? new Date() : null,
+      },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/support");
+
+    return { success: true as const, data: { updated: true } };
+  } catch (error) {
+    return handleActionError<{ updated: boolean }>(error);
+  }
+}
+
+export async function adminDeleteFeedPostAction(postId: string) {
+  try {
+    await requireRole(UserRole.ADMIN, {
+      mode: "throw",
+      allowAdminOverride: false,
+    });
+
+    await prisma.feedPost.delete({
+      where: { id: postId },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/feed");
+    return { success: true as const, data: { deleted: true } };
+  } catch (error) {
+    return handleActionError<{ deleted: boolean }>(error);
   }
 }

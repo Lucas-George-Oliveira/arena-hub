@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { BRAZILIAN_STATES, SKILL_LEVELS } from "@/validations/profile.schema";
 
-export const TEAM_MEMBER_ROLES = ["CAPTAIN", "CO_CAPTAIN", "MEMBER"] as const;
+export const TEAM_MEMBER_ROLES = [
+  "CAPTAIN",
+  "CO_CAPTAIN",
+  "COACH",
+  "MEMBER",
+] as const;
 
 export const createTeamSchema = z
   .object({
@@ -116,15 +121,20 @@ export const inviteTeamMemberSchema = z.object({
     .string()
     .trim()
     .min(3, "Informe o @username ou e-mail do atleta."),
-  role: z.enum(["CO_CAPTAIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(["CO_CAPTAIN", "COACH", "MEMBER"]).default("MEMBER"),
   jerseyNumber: z.number().int().min(0).max(999).nullable().optional(),
   position: z.string().trim().max(50).nullable().optional(),
 });
 
 export const requestJoinTeamSchema = z.object({
   teamId: z.string().trim().min(1, "Identificador da equipe obrigatório."),
+  role: z.enum(["MEMBER", "COACH"]).default("MEMBER"),
   position: z.string().trim().max(50).nullable().optional(),
   jerseyNumber: z.number().int().min(0).max(999).nullable().optional(),
+});
+
+export const deleteTeamSchema = z.object({
+  teamId: z.string().trim().min(1, "Identificador da equipe obrigatório."),
 });
 
 export const respondTeamMembershipSchema = z.object({
@@ -259,6 +269,7 @@ export type RespondTeamMembershipInput = z.infer<
   typeof respondTeamMembershipSchema
 >;
 export type UpdateTeamMemberInput = z.infer<typeof updateTeamMemberSchema>;
+export type DeleteTeamInput = z.infer<typeof deleteTeamSchema>;
 export type CreateFriendlyChallengeInput = z.infer<
   typeof createFriendlyChallengeSchema
 >;
