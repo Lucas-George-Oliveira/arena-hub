@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MessagePermission, ProfileVisibility } from "@/generated/prisma/client";
+import { MessagePermission, ProfileVisibility } from "@/generated/prisma/enums";
 
 export const updatePrivacySettingsSchema = z.object({
   profileVisibility: z.nativeEnum(ProfileVisibility),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SupportCategory } from "@/generated/prisma/client";
+import { SupportCategory } from "@/generated/prisma/enums";
 
 export const createSupportTicketSchema = z.object({
   category: z.nativeEnum(SupportCategory),

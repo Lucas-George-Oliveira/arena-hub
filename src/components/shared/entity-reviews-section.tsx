@@ -21,7 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { ReviewTargetType } from "@/generated/prisma/client";
+import { ReviewTargetType } from "@/generated/prisma/enums";
 
 export interface EntityReviewItem {
   id: string;

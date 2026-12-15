@@ -36,7 +36,7 @@ import {
   verifyVenueAction,
 } from "@/actions/admin.actions";
 import { getVerificationDocSignedUrlAction } from "@/actions/verification.actions";
-import { SupportTicketStatus } from "@/generated/prisma/client";
+import { SupportTicketStatus } from "@/generated/prisma/enums";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

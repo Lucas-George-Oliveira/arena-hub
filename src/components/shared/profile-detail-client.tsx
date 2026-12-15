@@ -54,7 +54,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { VerificationType } from "@/generated/prisma/client";
+import { VerificationType } from "@/generated/prisma/enums";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import {
   BRAZILIAN_STATES,

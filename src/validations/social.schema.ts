@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UserRole } from "@/generated/prisma/client";
+import { UserRole } from "@/generated/prisma/enums";
 
 export const searchUsersSchema = z.object({
   query: z.string().trim().max(80).optional(),

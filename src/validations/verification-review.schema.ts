@@ -3,7 +3,7 @@ import {
   ReviewTargetType,
   SupportTicketStatus,
   VerificationType,
-} from "@/generated/prisma/client";
+} from "@/generated/prisma/enums";
 import { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
 export function stripDocumentDigits(value: string): string {

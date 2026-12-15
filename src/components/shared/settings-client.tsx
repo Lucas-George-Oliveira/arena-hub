@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MessagePermission, ProfileVisibility } from "@/generated/prisma/client";
+import { MessagePermission, ProfileVisibility } from "@/generated/prisma/enums";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface SettingsClientProps {

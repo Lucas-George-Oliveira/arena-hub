@@ -37,7 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DirectoryUserItem } from "@/services/social.service";
-import type { UserRole } from "@/generated/prisma/client";
+import type { UserRole } from "@/generated/prisma/enums";
 
 interface SportOption {
   id: string;

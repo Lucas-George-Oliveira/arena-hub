@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SupportCategory } from "@/generated/prisma/client";
+import { SupportCategory } from "@/generated/prisma/enums";
 
 export interface SupportTicketItem {
   id: string;
