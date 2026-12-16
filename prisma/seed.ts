@@ -225,6 +225,32 @@ const SPORTS_SEED = [
       positions: ["Lado Esquerdo", "Lado Direito", "Versátil"],
     },
   },
+  {
+    slug: "futevolei",
+    name: "Futevôlei",
+    icon: "sun",
+    teamSizeMin: 2,
+    teamSizeMax: 4,
+    scoringType: ScoringType.SETS,
+    pointsWin: 3,
+    pointsDraw: 0,
+    pointsLoss: 0,
+    defaultTiebreakers: [
+      "POINTS",
+      "WINS",
+      "SET_DIFF",
+      "POINT_DIFF",
+      "HEAD_TO_HEAD",
+    ],
+    statSchema: {
+      primaryScoreLabel: "Pontos",
+      assistsLabel: "Levantamentos / Assistências",
+      defenseLabel: "Defesas",
+      hasSets: true,
+      hasCards: false,
+      positions: ["Direita", "Esquerda", "Coringa"],
+    },
+  },
 ];
 
 const BADGES_SEED = [
@@ -321,7 +347,7 @@ const BADGES_SEED = [
 ];
 
 async function main() {
-  console.log("Iniciando seed da plataforma Arena Hub...");
+  console.log("Iniciando seed da plataforma Entrosa...");
 
   await prisma.platformConfig.upsert({
     where: { id: "global" },

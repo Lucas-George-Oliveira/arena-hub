@@ -332,6 +332,19 @@ const BEACH_TENNIS_FORMATIONS: FormationDefinition[] = [
   },
 ];
 
+export function isDoublesOrIndividualSport(
+  sportSlug: string,
+  teamSizeMin: number
+): boolean {
+  const slug = sportSlug.toLowerCase();
+  return (
+    teamSizeMin <= 2 ||
+    slug.includes("futevolei") ||
+    slug.includes("beach") ||
+    slug.includes("tenis")
+  );
+}
+
 export function getFormationsForSport(params: {
   sportSlug: string;
   teamSizeMin: number;
@@ -339,7 +352,9 @@ export function getFormationsForSport(params: {
 }): FormationDefinition[] {
   const slug = params.sportSlug.toLowerCase();
 
-  if (slug.includes("beach")) return BEACH_TENNIS_FORMATIONS;
+  if (slug.includes("beach") || slug.includes("futevolei")) {
+    return BEACH_TENNIS_FORMATIONS;
+  }
   if (slug.includes("volei") || slug.includes("vôlei")) return VOLLEY_FORMATIONS;
   if (slug.includes("basquete")) return BASKETBALL_FORMATIONS;
   if (slug.includes("handebol")) return HANDBALL_FORMATIONS;
@@ -397,8 +412,9 @@ export function getPositionAbbreviation(
   if (p.includes("ponteiro")) return "PON";
   if (p.includes("central")) return "CEN";
   if (p.includes("líbero") || p.includes("libero")) return "LIB";
-  if (p.includes("esquerdo")) return "ESQ";
-  if (p.includes("direito")) return "DIR";
+  if (p.includes("esquerd")) return "ESQ";
+  if (p.includes("direit")) return "DIR";
+  if (p.includes("coringa")) return "COR";
 
   return position
     .trim()

@@ -2,6 +2,8 @@ import { DirectMessagesClient } from "@/components/shared/direct-messages-client
 import { requireUser } from "@/lib/auth/rbac";
 import {
   getConversationThread,
+  getPendingFriendRequestsCount,
+  getUnreadMessagesCount,
   listUserConversations,
 } from "@/services/social.service";
 
@@ -17,11 +19,11 @@ export default async function MessagesPage({
   const user = await requireUser({ mode: "redirect" });
   const { with: peerId } = await searchParams;
 
-  const conversations = await listUserConversations(user.id);
+  const initialConversations = await listUserConversations(user.id);
   const initialPeerId =
     peerId && peerId !== user.id
       ? peerId
-      : conversations[0]?.otherUserId ?? null;
+      : initialConversations[0]?.otherUserId ?? null;
 
   const thread = initialPeerId
     ? await getConversationThread(user.id, initialPeerId)
@@ -31,6 +33,15 @@ export default async function MessagesPage({
         messages: [],
       };
 
+  const [conversations, unreadMessagesCount, pendingRequestsCount] =
+    await Promise.all([
+      initialPeerId
+        ? listUserConversations(user.id)
+        : Promise.resolve(initialConversations),
+      getUnreadMessagesCount(user.id),
+      getPendingFriendRequestsCount(user.id),
+    ]);
+
   return (
     <DirectMessagesClient
       currentUserId={user.id}
@@ -38,6 +49,8 @@ export default async function MessagesPage({
       initialActivePeer={thread.otherUser}
       initialMessages={thread.messages}
       initialCanMessage={thread.canMessage}
+      initialUnreadMessagesCount={unreadMessagesCount}
+      pendingRequestsCount={pendingRequestsCount}
     />
   );
 }

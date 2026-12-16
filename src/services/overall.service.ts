@@ -3,7 +3,7 @@ import type { ScoringType } from "@/generated/prisma/enums";
 export const BASE_OVERALL = 60;
 export const MAX_OVERALL = 99;
 
-export type FifaCardTier = "bronze" | "silver" | "gold" | "federated";
+export type AthleteCardTier = "bronze" | "silver" | "gold" | "federated";
 
 export interface OverallStatInput {
   matchesPlayed: number;
@@ -18,7 +18,7 @@ export interface OverallStatInput {
   isFederated?: boolean;
 }
 
-export interface FifaSubAttribute {
+export interface AthleteSubAttribute {
   key: string;
   label: string;
   value: number;
@@ -26,14 +26,14 @@ export interface FifaSubAttribute {
 
 export interface CalculatedPlayerOverall {
   overall: number;
-  tier: FifaCardTier;
+  tier: AthleteCardTier;
   attributes: [
-    FifaSubAttribute,
-    FifaSubAttribute,
-    FifaSubAttribute,
-    FifaSubAttribute,
-    FifaSubAttribute,
-    FifaSubAttribute,
+    AthleteSubAttribute,
+    AthleteSubAttribute,
+    AthleteSubAttribute,
+    AthleteSubAttribute,
+    AthleteSubAttribute,
+    AthleteSubAttribute,
   ];
 }
 
@@ -43,12 +43,12 @@ function clampStat(value: number, min = BASE_OVERALL, max = MAX_OVERALL): number
 }
 
 /**
- * Resolve o tier visual estilo FUT/FIFA 2020 do card do atleta.
+ * Resolve o nível visual do Card de Atleta (Bronze, Prata, Ouro ou Federado).
  */
-export function resolveFifaCardTier(
+export function resolveAthleteCardTier(
   overall: number,
   isFederated?: boolean
-): FifaCardTier {
+): AthleteCardTier {
   if (isFederated) return "federated";
   if (overall >= 75) return "gold";
   if (overall >= 65) return "silver";
@@ -57,7 +57,7 @@ export function resolveFifaCardTier(
 
 /**
  * Calcula dinamicamente o Overall (baseline 60, teto 99) e os 6 sub-atributos
- * do card FIFA do atleta a partir de suas estatísticas reais acumuladas na modalidade.
+ * do Card de Atleta a partir de suas estatísticas reais acumuladas na modalidade.
  */
 export function calculatePlayerOverall(
   stats: Partial<OverallStatInput> | null | undefined,
@@ -80,7 +80,7 @@ export function calculatePlayerOverall(
     );
     return {
       overall,
-      tier: resolveFifaCardTier(overall, isFederated),
+      tier: resolveAthleteCardTier(overall, isFederated),
       attributes: buildAttributesForScoringType(scoringType, {
         pace: BASE_OVERALL,
         attack: BASE_OVERALL,
@@ -162,7 +162,7 @@ export function calculatePlayerOverall(
 
   return {
     overall,
-    tier: resolveFifaCardTier(overall, isFederated),
+    tier: resolveAthleteCardTier(overall, isFederated),
     attributes: buildAttributesForScoringType(scoringType, {
       pace,
       attack,
@@ -185,12 +185,12 @@ function buildAttributesForScoringType(
     physical: number;
   }
 ): [
-  FifaSubAttribute,
-  FifaSubAttribute,
-  FifaSubAttribute,
-  FifaSubAttribute,
-  FifaSubAttribute,
-  FifaSubAttribute,
+  AthleteSubAttribute,
+  AthleteSubAttribute,
+  AthleteSubAttribute,
+  AthleteSubAttribute,
+  AthleteSubAttribute,
+  AthleteSubAttribute,
 ] {
   if (scoringType === "POINTS") {
     return [

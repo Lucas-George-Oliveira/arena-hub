@@ -168,6 +168,9 @@ export const upsertPlayerSportProfileSchema = z.object({
 
 export const manageUserRoleSchema = z.object({
   role: z.enum(SELF_ASSIGNABLE_ROLES),
+  action: z
+    .enum(["ENABLE", "DISABLE", "SET_PRIMARY", "TOGGLE"])
+    .default("ENABLE"),
   setAsPrimary: z.boolean().default(true),
 });
 

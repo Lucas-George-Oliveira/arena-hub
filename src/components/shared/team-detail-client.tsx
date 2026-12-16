@@ -56,8 +56,8 @@ import type { ScoringType } from "@/generated/prisma/enums";
 import { uploadPublicImage } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type {
-  FifaCardTier,
-  FifaSubAttribute,
+  AthleteCardTier,
+  AthleteSubAttribute,
 } from "@/services/overall.service";
 import type { BRAZILIAN_STATES } from "@/validations/profile.schema";
 
@@ -72,13 +72,25 @@ export interface TeamMemberItem {
   userId: string;
   role: string;
   position: string | null;
+  dominantSide: string | null;
   jerseyNumber: number | null;
   isStarter: boolean;
   lineupSlot: number | null;
   joinedAt: string;
   overall: number;
-  tier: FifaCardTier;
-  attributes: FifaSubAttribute[];
+  tier: AthleteCardTier;
+  attributes: AthleteSubAttribute[];
+  sportStats: {
+    matchesPlayed: number;
+    wins: number;
+    draws: number;
+    goalsOrPoints: number;
+    assists: number;
+    savesOrBlocks: number;
+    mvpCount: number;
+    titlesWon: number;
+    ratingPoints: number;
+  };
   user: {
     id: string;
     fullName: string;
@@ -1461,11 +1473,11 @@ export function TeamDetailClient({
       <Tabs defaultValue="tactical" className="space-y-6">
         <TabsList className="grid w-full max-w-md grid-cols-2">
           <TabsTrigger value="tactical" className="gap-1.5 text-xs font-semibold">
-            <Shield className="h-3.5 w-3.5" />
-            <span>Prancheta &amp; Cards FIFA</span>
+            <Shield className="h-3.5 w-3.5 shrink-0" />
+            <span>Escalação &amp; Cards</span>
           </TabsTrigger>
           <TabsTrigger value="roster" className="gap-1.5 text-xs font-semibold">
-            <Users className="h-3.5 w-3.5" />
+            <Users className="h-3.5 w-3.5 shrink-0" />
             <span>Elenco &amp; Partidas ({team.members.length})</span>
           </TabsTrigger>
         </TabsList>
@@ -1488,6 +1500,7 @@ export function TeamDetailClient({
               username: m.user.username,
               avatarUrl: m.user.avatarUrl,
               position: m.position,
+              dominantSide: m.dominantSide,
               jerseyNumber: m.jerseyNumber,
               role: m.role,
               isStarter: m.isStarter,
@@ -1498,6 +1511,7 @@ export function TeamDetailClient({
               overall: m.overall,
               tier: m.tier,
               attributes: m.attributes,
+              sportStats: m.sportStats,
             }))}
           />
         </TabsContent>

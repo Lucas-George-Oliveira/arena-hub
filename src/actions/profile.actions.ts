@@ -358,7 +358,51 @@ export async function manageUserRoleAction(
     const isAdmin = hasRole(currentUser, UserRole.ADMIN, {
       allowAdminOverride: false,
     });
-    const alreadyHasRole = currentUser.roles.includes(targetRole);
+    const currentRoles = Array.from(
+      new Set<UserRole>([currentUser.role, ...currentUser.roles])
+    );
+    const alreadyHasRole = currentRoles.includes(targetRole);
+    const shouldDisable =
+      input.action === "DISABLE" ||
+      (input.action === "TOGGLE" && alreadyHasRole);
+
+    if (shouldDisable) {
+      if (!alreadyHasRole) {
+        return {
+          success: false,
+          error: "Este perfil já está desativado na sua conta.",
+        };
+      }
+
+      const remainingRoles = currentRoles.filter((r) => r !== targetRole);
+      if (remainingRoles.length < 1) {
+        return {
+          success: false,
+          error:
+            "Você precisa manter pelo menos um perfil ativo na plataforma.",
+        };
+      }
+
+      const nextPrimaryRole =
+        currentUser.role === targetRole ? remainingRoles[0] : currentUser.role;
+
+      const updatedUser = await prisma.user.update({
+        where: { id: currentUser.id },
+        data: {
+          role: nextPrimaryRole,
+          roles: remainingRoles,
+        },
+      });
+
+      revalidatePath("/", "layout");
+      revalidatePath("/feed");
+      revalidatePath(`/profile/${currentUser.id}`);
+
+      return {
+        success: true,
+        data: updatedUser,
+      };
+    }
 
     if (
       (targetRole === UserRole.ORGANIZER ||
@@ -366,27 +410,38 @@ export async function manageUserRoleAction(
       !alreadyHasRole &&
       !isAdmin
     ) {
-      return {
-        success: false,
-        error:
-          "Para habilitar o perfil de Organizador ou Proprietário de Arena, envie sua solicitação de credenciamento com CPF/CNPJ e comprovante.",
-      };
+      const approvedVerification = await prisma.verificationRequest.findFirst({
+        where: {
+          userId: currentUser.id,
+          type: targetRole === UserRole.ORGANIZER ? "ORGANIZER" : "VENUE_OWNER",
+          status: "APPROVED",
+        },
+        select: { id: true },
+      });
+
+      if (!approvedVerification) {
+        return {
+          success: false,
+          error:
+            "Para habilitar o perfil de Organizador ou Proprietário de Arena, envie sua solicitação de credenciamento com CPF/CNPJ e comprovante.",
+        };
+      }
     }
 
-    const rolesSet = new Set<UserRole>([
-      currentUser.role,
-      ...currentUser.roles,
-      targetRole,
-    ]);
+    const rolesSet = new Set<UserRole>([...currentRoles, targetRole]);
 
     const updatedUser = await prisma.user.update({
       where: { id: currentUser.id },
       data: {
-        role: input.setAsPrimary ? targetRole : currentUser.role,
+        role:
+          input.action === "SET_PRIMARY" || input.setAsPrimary
+            ? targetRole
+            : currentUser.role,
         roles: Array.from(rolesSet),
       },
     });
 
+    revalidatePath("/", "layout");
     revalidatePath("/feed");
     revalidatePath(`/profile/${currentUser.id}`);
 

@@ -10,7 +10,11 @@ import {
   canUserSendMessageTo,
   getRelationshipBetweenUsers,
 } from "@/services/social.service";
-import { ReviewTargetType, UserRole } from "@/generated/prisma/client";
+import {
+  FriendshipStatus,
+  ReviewTargetType,
+  UserRole,
+} from "@/generated/prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +38,7 @@ export default async function ProfileDetailPage({
     organizerReviews,
     myVerificationRequests,
     myFederationRequests,
+    friendsCount,
   ] = await Promise.all([
     getGamifiedAthleteProfile(id),
     prisma.sport.findMany({
@@ -80,6 +85,12 @@ export default async function ProfileDetailPage({
           },
         })
       : Promise.resolve([]),
+    prisma.friendship.count({
+      where: {
+        status: FriendshipStatus.ACCEPTED,
+        OR: [{ requesterId: id }, { addresseeId: id }],
+      },
+    }),
   ]);
 
   if (!profileData) {
@@ -110,6 +121,7 @@ export default async function ProfileDetailPage({
     federationCode: user.federationCode,
     organizerRatingAvg: user.organizerRatingAvg,
     organizerRatingCount: user.organizerRatingCount,
+    friendsCount,
     totals,
     sportProfiles: user.sportProfiles.map((sp) => ({
       id: sp.id,

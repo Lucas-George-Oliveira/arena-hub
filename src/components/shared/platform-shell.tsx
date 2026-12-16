@@ -52,6 +52,8 @@ export interface PlatformShellUser {
 
 interface PlatformShellProps {
   user: PlatformShellUser;
+  unreadMessagesCount?: number;
+  pendingRequestsCount?: number;
   children: React.ReactNode;
 }
 
@@ -75,11 +77,17 @@ const ROLE_LABELS: Record<PlatformUserRole, string> = {
   ADMIN: "Super Admin",
 };
 
-export function PlatformShell({ user, children }: PlatformShellProps) {
+export function PlatformShell({
+  user,
+  unreadMessagesCount = 0,
+  pendingRequestsCount = 0,
+  children,
+}: PlatformShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileQuickOpen, setMobileQuickOpen] = useState(false);
+  const [optimisticHref, setOptimisticHref] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const effectiveRoles = new Set<PlatformUserRole>([
@@ -218,6 +226,10 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
     .filter((item): item is NavItem => Boolean(item));
 
   useEffect(() => {
+    setOptimisticHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
     if (!mobileMenuOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -226,11 +238,13 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
     };
   }, [mobileMenuOpen]);
 
+  const effectivePath = optimisticHref ?? pathname;
+
   function isRouteActive(href: string): boolean {
     if (href === "/feed") {
-      return pathname === "/feed";
+      return effectivePath === "/feed";
     }
-    return pathname === href || pathname.startsWith(`${href}/`);
+    return effectivePath === href || effectivePath.startsWith(`${href}/`);
   }
 
   async function handleSignOut() {
@@ -264,13 +278,23 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const active = isRouteActive(item.href);
+                const badgeCount =
+                  item.href === "/messages"
+                    ? unreadMessagesCount
+                    : item.href === "/friends"
+                      ? pendingRequestsCount
+                      : 0;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={onNavigate}
+                    prefetch={true}
+                    onClick={() => {
+                      setOptimisticHref(item.href);
+                      onNavigate?.();
+                    }}
                     className={cn(
-                      "flex items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors",
+                      "flex items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium transition-colors",
                       isMobile ? "min-h-[44px] py-2.5" : "py-2.5",
                       active
                         ? "border border-border bg-secondary font-semibold text-foreground shadow-xs"
@@ -278,13 +302,28 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                       item.adminOnly && !active && "text-amber-400"
                     )}
                   >
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        active ? "text-primary" : ""
-                      )}
-                    />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Icon
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          active ? "text-primary" : ""
+                        )}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {badgeCount > 0 && (
+                      <span
+                        aria-label={`${badgeCount} pendência(s)`}
+                        className={cn(
+                          "inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold text-white",
+                          item.href === "/messages"
+                            ? "bg-destructive"
+                            : "bg-primary"
+                        )}
+                      >
+                        {badgeCount > 99 ? "99+" : badgeCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -299,7 +338,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
     <div className="min-h-dvh bg-background text-foreground">
       {/* Barra Superior Fixa */}
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+        <div className="flex h-16 w-full items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
           {/* Esquerda: Hambúrguer (Mobile/Tablet) + Logo Entrosa + Badge Cidade (Desktop) */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <Button
@@ -330,6 +369,14 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                     : "-rotate-90 scale-75 opacity-0"
                 )}
               />
+              {unreadMessagesCount > 0 && !mobileMenuOpen && (
+                <span
+                  aria-label={`${unreadMessagesCount} mensagens não lidas`}
+                  className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold text-white shadow"
+                >
+                  {unreadMessagesCount > 9 ? "9+" : unreadMessagesCount}
+                </span>
+              )}
             </Button>
 
             <Link href="/feed" className="shrink-0">
@@ -581,8 +628,8 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
           </aside>
       </div>
 
-      <div className="mx-auto flex max-w-7xl">
-        {/* Sidebar Fixa no Desktop */}
+      <div className="flex min-h-[calc(100dvh-4rem)] w-full">
+        {/* Sidebar Fixa Ancorada na Borda Esquerda no Desktop */}
         <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:block">
           <div className="sticky top-16 flex h-[calc(100dvh-4rem)] flex-col justify-between p-4">
             <div className="flex-1 overflow-y-auto pr-1">
@@ -611,7 +658,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
                 disabled={isLoggingOut}
                 className="w-full justify-start gap-2 text-muted-foreground hover:text-destructive"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-4 w-4 shrink-0" />
                 <span>Encerrar Sessão</span>
               </Button>
             </div>
@@ -619,8 +666,8 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
         </aside>
 
         {/* Área Principal de Conteúdo */}
-        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-10">
-          {children}
+        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
 
@@ -637,14 +684,18 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
+                onClick={() => setOptimisticHref(item.href)}
                 className={cn(
-                  "flex min-h-[52px] flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-colors",
+                  "flex min-h-[52px] flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-all duration-150 active:scale-95",
                   active
                     ? "text-primary"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <Icon className={cn("h-5 w-5", active && "stroke-[2.4]")} />
+                <Icon
+                  className={cn("h-5 w-5 shrink-0", active && "stroke-[2.4]")}
+                />
                 <span className="truncate">{item.shortLabel}</span>
               </Link>
             );

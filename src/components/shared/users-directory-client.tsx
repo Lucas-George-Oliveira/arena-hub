@@ -24,7 +24,9 @@ import {
   searchUsersAction,
   sendFriendRequestAction,
 } from "@/actions/social.actions";
+import { FriendInviteCard } from "@/components/shared/friend-invite-card";
 import { LocationSelect } from "@/components/shared/location-select";
+import { SocialNavTabs } from "@/components/shared/social-nav-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -48,6 +50,9 @@ interface UsersDirectoryClientProps {
   initialUsers: DirectoryUserItem[];
   sports: SportOption[];
   defaultState?: string;
+  unreadMessagesCount?: number;
+  pendingRequestsCount?: number;
+  inviteToken?: string | null;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -61,6 +66,9 @@ export function UsersDirectoryClient({
   initialUsers,
   sports,
   defaultState = "",
+  unreadMessagesCount = 0,
+  pendingRequestsCount = 0,
+  inviteToken = null,
 }: UsersDirectoryClientProps) {
   const router = useRouter();
   const [users, setUsers] = useState<DirectoryUserItem[]>(initialUsers);
@@ -193,11 +201,11 @@ export function UsersDirectoryClient({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div className="space-y-6">
+      <div className="space-y-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Atletas & Comunidade
+            Atletas &amp; Comunidade
           </h1>
           <p className="text-sm text-muted-foreground">
             Encontre jogadores, técnicos, organizadores e gestores de arenas na
@@ -205,23 +213,14 @@ export function UsersDirectoryClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            href="/friends"
-            className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5" })}
-          >
-            <UserCheck className="h-4 w-4" />
-            Meus Amigos
-          </Link>
-          <Link
-            href="/messages"
-            className={buttonVariants({ size: "sm", className: "gap-1.5" })}
-          >
-            <MessageSquare className="h-4 w-4" />
-            Mensagens
-          </Link>
-        </div>
+        <SocialNavTabs
+          activeTab="users"
+          unreadMessagesCount={unreadMessagesCount}
+          pendingRequestsCount={pendingRequestsCount}
+        />
       </div>
+
+      <FriendInviteCard initialToken={inviteToken} />
 
       {errorMessage && (
         <div

@@ -226,6 +226,7 @@ model User {
   isFederated          Boolean            @default(false)
   federationName       String?
   federationCode       String?
+  friendInviteToken    String?
   organizerRatingAvg   Float              @default(0)
   organizerRatingCount Int                @default(0)
   profileVisibility    ProfileVisibility  @default(PUBLIC)
@@ -268,6 +269,7 @@ model User {
 
   @@index([city, state])
   @@index([role])
+  @@index([friendInviteToken])
   @@map("users")
 }
 

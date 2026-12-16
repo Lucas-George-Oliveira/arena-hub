@@ -7,7 +7,10 @@ import { AuthError, requireUser } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import {
   canUserSendMessageTo,
+  ensureUserFriendInviteToken,
   getConversationThread,
+  getInviteSenderByToken,
+  markConversationAsRead,
   searchUsersDirectory,
   type ConversationPreview,
   type DirectMessageItem,
@@ -16,12 +19,14 @@ import {
 } from "@/services/social.service";
 import {
   conversationPeerSchema,
+  friendInviteTokenSchema,
   removeFriendSchema,
   respondFriendRequestSchema,
   searchUsersSchema,
   sendDirectMessageSchema,
   sendFriendRequestSchema,
   type ConversationPeerInput,
+  type FriendInviteTokenInput,
   type RemoveFriendInput,
   type RespondFriendRequestInput,
   type SearchUsersInput,
@@ -288,6 +293,7 @@ export async function sendDirectMessageAction(
     });
 
     revalidatePath("/messages");
+    revalidatePath("/", "layout");
 
     return {
       success: true,
@@ -336,6 +342,121 @@ export async function getConversationMessagesAction(
       data: {
         ...thread,
         conversations,
+      },
+    };
+  } catch (error) {
+    return handleActionError(error);
+  }
+}
+
+export async function markConversationAsReadAction(
+  input: ConversationPeerInput
+): Promise<ActionResult<{ updatedCount: number; unreadTotal: number }>> {
+  try {
+    const user = await requireUser({ mode: "throw" });
+    const { otherUserId } = conversationPeerSchema.parse(input);
+    const result = await markConversationAsRead(user.id, otherUserId);
+
+    revalidatePath("/messages");
+    revalidatePath("/", "layout");
+
+    return { success: true, data: result };
+  } catch (error) {
+    return handleActionError(error);
+  }
+}
+
+export async function getOrCreateFriendInviteLinkAction(): Promise<
+  ActionResult<{ token: string }>
+> {
+  try {
+    const user = await requireUser({ mode: "throw" });
+    const token = await ensureUserFriendInviteToken(user.id);
+    return { success: true, data: { token } };
+  } catch (error) {
+    return handleActionError(error);
+  }
+}
+
+export async function acceptFriendInviteByTokenAction(
+  input: FriendInviteTokenInput
+): Promise<
+  ActionResult<{
+    friendshipId: string;
+    inviterId: string;
+    inviterName: string;
+    alreadyFriends: boolean;
+  }>
+> {
+  try {
+    const user = await requireUser({ mode: "throw" });
+    const { token } = friendInviteTokenSchema.parse(input);
+
+    const inviter = await getInviteSenderByToken(token);
+    if (!inviter) {
+      return {
+        success: false,
+        error: "Este link de convite de amizade é inválido ou expirou.",
+      };
+    }
+
+    if (inviter.id === user.id) {
+      return {
+        success: false,
+        error: "Você não pode aceitar seu próprio link de convite.",
+      };
+    }
+
+    const existing = await prisma.friendship.findFirst({
+      where: {
+        OR: [
+          { requesterId: user.id, addresseeId: inviter.id },
+          { requesterId: inviter.id, addresseeId: user.id },
+        ],
+      },
+      select: { id: true, status: true },
+    });
+
+    let friendshipId: string;
+    let alreadyFriends = false;
+
+    if (existing) {
+      if (existing.status === FriendshipStatus.ACCEPTED) {
+        friendshipId = existing.id;
+        alreadyFriends = true;
+      } else {
+        const updated = await prisma.friendship.update({
+          where: { id: existing.id },
+          data: { status: FriendshipStatus.ACCEPTED },
+          select: { id: true },
+        });
+        friendshipId = updated.id;
+      }
+    } else {
+      const created = await prisma.friendship.create({
+        data: {
+          requesterId: inviter.id,
+          addresseeId: user.id,
+          status: FriendshipStatus.ACCEPTED,
+        },
+        select: { id: true },
+      });
+      friendshipId = created.id;
+    }
+
+    revalidatePath("/friends");
+    revalidatePath("/users");
+    revalidatePath("/messages");
+    revalidatePath(`/profile/${inviter.id}`);
+    revalidatePath(`/profile/${user.id}`);
+
+    return {
+      success: true,
+      data: {
+        friendshipId,
+        inviterId: inviter.id,
+        inviterName: inviter.fullName,
+        alreadyFriends,
       },
     };
   } catch (error) {

@@ -237,10 +237,12 @@ export default async function ChampionshipsPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Campeonatos</h1>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Campeonatos
+          </h1>
           <p className="text-sm text-muted-foreground">
             Inscreva sua equipe em torneios oficiais, acompanhe tabelas e
             chaveamentos em tempo real.
@@ -252,10 +254,10 @@ export default async function ChampionshipsPage({
             href="/championships/new"
             className={cn(
               buttonVariants({ variant: "default" }),
-              "gap-1.5 font-semibold"
+              "w-full shrink-0 gap-1.5 font-semibold sm:w-auto"
             )}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>Criar Campeonato</span>
           </Link>
         )}

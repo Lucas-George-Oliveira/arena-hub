@@ -717,7 +717,7 @@ export function FeedTimeline({
         <Button
           type="button"
           onClick={() => setComposerOpen((prev) => !prev)}
-          className="shrink-0 font-semibold"
+          className="w-full shrink-0 font-semibold sm:w-auto"
         >
           {composerOpen ? "Fechar Publicação" : "Nova Publicação"}
         </Button>
@@ -726,7 +726,7 @@ export function FeedTimeline({
       {/* Explorador de Cidades e Estados */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Globe2 className="h-4 w-4 text-primary" />
+          <Globe2 className="h-4 w-4 shrink-0 text-primary" />
           <span>Explorar localidade:</span>
         </div>
 

@@ -25,6 +25,7 @@ import {
   UserCheck,
   UserMinus,
   UserPlus,
+  Users,
 } from "lucide-react";
 import {
   manageUserRoleAction,
@@ -132,6 +133,7 @@ export interface ProfileDetailData {
   federationCode?: string | null;
   organizerRatingAvg?: number;
   organizerRatingCount?: number;
+  friendsCount?: number;
   totals: {
     matchesPlayed: number;
     wins: number;
@@ -541,8 +543,10 @@ export function ProfileDetailClient({
     }
   }
 
-  async function handleEnableRole(
-    role: (typeof SELF_ASSIGNABLE_ROLES)[number]
+  async function handleRoleMutation(
+    role: (typeof SELF_ASSIGNABLE_ROLES)[number],
+    action: "ENABLE" | "DISABLE" | "SET_PRIMARY" | "TOGGLE",
+    setAsPrimary = true
   ) {
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -551,7 +555,8 @@ export function ProfileDetailClient({
     try {
       const result = await manageUserRoleAction({
         role,
-        setAsPrimary: true,
+        action,
+        setAsPrimary,
       });
 
       if (!result.success) {
@@ -559,8 +564,13 @@ export function ProfileDetailClient({
         return;
       }
 
+      const roleLabel = ROLE_LABELS[role] ?? role;
       setSuccessMessage(
-        `Perfil "${ROLE_LABELS[role] ?? role}" habilitado na sua conta!`
+        action === "DISABLE"
+          ? `Perfil "${roleLabel}" desativado da sua conta.`
+          : action === "SET_PRIMARY"
+            ? `Perfil "${roleLabel}" definido como principal!`
+            : `Perfil "${roleLabel}" habilitado na sua conta!`
       );
       router.refresh();
     } finally {
@@ -569,7 +579,7 @@ export function ProfileDetailClient({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="space-y-6">
       {errorMessage && (
         <div
           role="alert"
@@ -592,9 +602,9 @@ export function ProfileDetailClient({
 
       {/* Cabeçalho do Perfil */}
       <Card>
-        <CardHeader className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-          <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-primary/10 text-lg font-extrabold text-primary">
+        <CardHeader className="flex flex-col items-center justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:text-left">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-primary/10 text-xl font-extrabold text-primary sm:h-16 sm:w-16 sm:text-lg">
               {profile.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -607,8 +617,8 @@ export function ProfileDetailClient({
               )}
             </div>
 
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <CardTitle className="text-2xl font-extrabold">
                   {profile.fullName}
                 </CardTitle>
@@ -617,11 +627,11 @@ export function ProfileDetailClient({
                 </Badge>
               </div>
 
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <p className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground sm:justify-start">
                 <span>@{profile.username}</span>
                 <span>•</span>
                 <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-primary" />
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
                   {profile.city}/{profile.state}
                 </span>
               </p>
@@ -632,7 +642,17 @@ export function ProfileDetailClient({
                 </p>
               )}
 
-              <div className="flex flex-wrap gap-1.5 pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2 sm:justify-start">
+                <Link
+                  href="/friends"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary"
+                >
+                  <Users className="h-3 w-3 shrink-0 text-primary" />
+                  <span>
+                    {profile.friendsCount ?? 0}{" "}
+                    {(profile.friendsCount ?? 0) === 1 ? "Amigo" : "Amigos"}
+                  </span>
+                </Link>
                 {profile.roles.map((r) => (
                   <Badge key={r} variant="outline" className="text-[11px]">
                     {ROLE_LABELS[r] ?? r}
@@ -640,13 +660,13 @@ export function ProfileDetailClient({
                 ))}
                 {profile.isVerifiedOrganizer && (
                   <Badge className="gap-1 bg-emerald-600 text-[11px] text-white">
-                    <ShieldCheck className="h-3 w-3" />
+                    <ShieldCheck className="h-3 w-3 shrink-0" />
                     Organizador Verificado
                   </Badge>
                 )}
                 {profile.isFederated && (
                   <Badge className="gap-1 bg-[#7C66DC] text-[11px] text-white">
-                    <Award className="h-3 w-3" />
+                    <Award className="h-3 w-3 shrink-0" />
                     Atleta Federado
                     {profile.federationName ? ` • ${profile.federationName}` : ""}
                     {profile.federationCode ? ` (${profile.federationCode})` : ""}
@@ -654,7 +674,7 @@ export function ProfileDetailClient({
                 )}
                 {(profile.organizerRatingCount ?? 0) > 0 && (
                   <Badge variant="secondary" className="gap-1 text-[11px]">
-                    <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                    <Star className="h-3 w-3 shrink-0 fill-amber-500 text-amber-500" />
                     {(profile.organizerRatingAvg ?? 0).toFixed(1)} (
                     {profile.organizerRatingCount})
                   </Badge>
@@ -669,13 +689,13 @@ export function ProfileDetailClient({
               size="sm"
               variant={isEditingProfile ? "secondary" : "outline"}
               onClick={() => setIsEditingProfile((prev) => !prev)}
-              className="shrink-0 gap-1.5 font-semibold"
+              className="w-full shrink-0 gap-1.5 font-semibold sm:w-auto"
             >
-              <Edit3 className="h-3.5 w-3.5" />
+              <Edit3 className="h-3.5 w-3.5 shrink-0" />
               <span>{isEditingProfile ? "Cancelar" : "Editar Perfil"}</span>
             </Button>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:justify-end">
               {relationState === "NONE" && (
                 <Button
                   type="button"
@@ -958,54 +978,122 @@ export function ProfileDetailClient({
             )}
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-2.5">
+            <div className="grid gap-2.5 sm:grid-cols-3">
               {SELF_ASSIGNABLE_ROLES.map((roleKey) => {
                 const hasThisRole = profile.roles.includes(roleKey);
+                const isPrimary = profile.role === roleKey;
                 const isBusy = busyRole === roleKey;
-                const canDirectToggle = roleKey === "PLAYER" || hasThisRole;
+                const hasApprovedVerification = verificationRequests.some(
+                  (vr) => vr.type === roleKey && vr.status === "APPROVED"
+                );
+                const canDirectEnable =
+                  roleKey === "PLAYER" || hasThisRole || hasApprovedVerification;
+                const canDisable = hasThisRole && profile.roles.length > 1;
 
                 return (
-                  <Button
+                  <div
                     key={roleKey}
-                    type="button"
-                    size="sm"
-                    variant={
-                      profile.role === roleKey
-                        ? "default"
-                        : hasThisRole
-                          ? "secondary"
-                          : "outline"
-                    }
-                    disabled={isBusy}
-                    onClick={() => {
-                      if (canDirectToggle) {
-                        void handleEnableRole(roleKey);
-                      } else {
-                        setVerType(
-                          roleKey === "ORGANIZER"
-                            ? VerificationType.ORGANIZER
-                            : VerificationType.VENUE_OWNER
-                        );
-                        setShowVerificationForm(true);
-                      }
-                    }}
-                    className="gap-1.5 text-xs"
+                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-background/60 p-3"
                   >
-                    {isBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : hasThisRole ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {profile.role === roleKey
-                        ? `${ROLE_LABELS[roleKey]} (Principal)`
-                        : hasThisRole
-                          ? `Definir ${ROLE_LABELS[roleKey]} como Principal`
-                          : `Credenciar como ${ROLE_LABELS[roleKey]}`}
-                    </span>
-                  </Button>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-foreground">
+                          {ROLE_LABELS[roleKey]}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {isPrimary
+                            ? "Perfil principal ativo"
+                            : hasThisRole
+                              ? "Perfil ativo na conta"
+                              : canDirectEnable
+                                ? "Disponível para ativação"
+                                : "Requer credenciamento aprovado"}
+                        </p>
+                      </div>
+                      {hasThisRole && (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!hasThisRole ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() => {
+                            if (canDirectEnable) {
+                              void handleRoleMutation(roleKey, "ENABLE", true);
+                            } else {
+                              setVerType(
+                                roleKey === "ORGANIZER"
+                                  ? VerificationType.ORGANIZER
+                                  : VerificationType.VENUE_OWNER
+                              );
+                              setShowVerificationForm(true);
+                            }
+                          }}
+                          className="w-full gap-1.5 text-xs"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {canDirectEnable
+                              ? "Ativar Perfil"
+                              : "Solicitar Credenciamento"}
+                          </span>
+                        </Button>
+                      ) : (
+                        <>
+                          {!isPrimary && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleRoleMutation(
+                                  roleKey,
+                                  "SET_PRIMARY",
+                                  true
+                                )
+                              }
+                              className="flex-1 text-xs"
+                            >
+                              Tornar Principal
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy || !canDisable}
+                            title={
+                              canDisable
+                                ? "Desativar este perfil"
+                                : "Mantenha pelo menos um perfil ativo"
+                            }
+                            onClick={() =>
+                              void handleRoleMutation(roleKey, "DISABLE", false)
+                            }
+                            className="flex-1 text-xs text-destructive hover:text-destructive disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                            ) : canDisable ? (
+                              "Desativar"
+                            ) : (
+                              "Mínimo 1 ativo"
+                            )}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -1064,7 +1152,7 @@ export function ProfileDetailClient({
                   <p className="text-xs text-muted-foreground">
                     {profile.isFederated
                       ? `Perfil federado ativo: ${profile.federationName ?? "Federação"} (${profile.federationCode ?? "ID verificado"})`
-                      : "Envie sua carteirinha ou registro oficial para receber o selo e a badge exclusiva nos cards FIFA."}
+                      : "Envie sua carteirinha ou registro oficial para receber o selo e a badge exclusiva nos cards de atleta."}
                   </p>
                 </div>
 
@@ -1380,17 +1468,19 @@ export function ProfileDetailClient({
 
       {/* Fichas Técnicas por Modalidade */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <Medal className="h-4 w-4 text-primary" />
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              <Medal className="h-5 w-5 shrink-0 text-primary" />
+            </div>
+            <div>
               <CardTitle className="text-base">
                 Modalidades & Desempenho Técnico
               </CardTitle>
+              <CardDescription>
+                Estatísticas acumuladas e rating competitivo por esporte.
+              </CardDescription>
             </div>
-            <CardDescription>
-              Estatísticas acumuladas e rating competitivo por esporte.
-            </CardDescription>
           </div>
 
           {isOwnProfile && (
@@ -1399,9 +1489,9 @@ export function ProfileDetailClient({
               size="sm"
               variant="outline"
               onClick={() => setShowSportForm((prev) => !prev)}
-              className="gap-1 text-xs"
+              className="w-full shrink-0 gap-1.5 text-xs sm:w-auto"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Configurar Modalidade</span>
             </Button>
           )}

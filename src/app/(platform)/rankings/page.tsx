@@ -87,11 +87,11 @@ export default async function RankingsPage({
     : { topAthletes: [], topTeams: [], topOrganizers: [] };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div>
         <div className="flex items-center gap-2">
-          <Trophy className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold tracking-tight">
+          <Trophy className="h-6 w-6 shrink-0 text-primary" />
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Rankings Locais • {selectedCity}/{selectedState}
           </h1>
         </div>

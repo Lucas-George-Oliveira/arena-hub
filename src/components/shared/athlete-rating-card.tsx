@@ -1,15 +1,15 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
+import { Maximize2, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { getPositionAbbreviation } from "@/lib/sports/formations";
 import { cn } from "@/lib/utils";
 import type {
-  FifaCardTier,
-  FifaSubAttribute,
+  AthleteCardTier,
+  AthleteSubAttribute,
 } from "@/services/overall.service";
 
-export interface FifaCardPlayerData {
+export interface AthleteCardData {
   id: string;
   userId: string;
   fullName: string;
@@ -22,24 +22,25 @@ export interface FifaCardPlayerData {
   federationName?: string | null;
   federationCode?: string | null;
   overall: number;
-  tier: FifaCardTier;
-  attributes: FifaSubAttribute[];
+  tier: AthleteCardTier;
+  attributes: AthleteSubAttribute[];
 }
 
-interface FifaPlayerCardProps {
-  player: FifaCardPlayerData;
+interface AthleteRatingCardProps {
+  player: AthleteCardData;
   teamLogoUrl?: string | null;
   teamName?: string;
   slotRoleLabel?: string;
-  variant?: "mini" | "full";
+  variant?: "mini" | "full" | "large";
   selected?: boolean;
   onClick?: () => void;
+  onInspect?: () => void;
   footerAction?: React.ReactNode;
   className?: string;
 }
 
 const TIER_STYLES: Record<
-  FifaCardTier,
+  AthleteCardTier,
   {
     frame: string;
     overallText: string;
@@ -82,7 +83,7 @@ const TIER_STYLES: Record<
   },
 };
 
-export function FifaPlayerCard({
+export function AthleteRatingCard({
   player,
   teamLogoUrl,
   teamName = "",
@@ -90,9 +91,10 @@ export function FifaPlayerCard({
   variant = "full",
   selected = false,
   onClick,
+  onInspect,
   footerAction,
   className,
-}: FifaPlayerCardProps) {
+}: AthleteRatingCardProps) {
   const styles = TIER_STYLES[player.tier];
   const posCode = getPositionAbbreviation(
     player.position,
@@ -108,18 +110,41 @@ export function FifaPlayerCard({
     .join("");
 
   if (variant === "mini") {
-    const Wrapper = onClick ? "button" : "div";
     return (
-      <Wrapper
-        {...(onClick ? { type: "button" as const, onClick } : {})}
+      <div
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onClick={onClick}
+        onKeyDown={(e) => {
+          if (onClick && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onClick();
+          }
+        }}
         className={cn(
-          "group relative flex w-[76px] flex-col items-center rounded-xl border p-1.5 text-center shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none sm:w-[92px] sm:p-2",
+          "group relative flex w-[78px] select-none flex-col items-center rounded-xl border p-1.5 text-center shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none sm:w-[94px] sm:p-2",
           styles.frame,
-          selected && "ring-2 ring-[#7C66DC] ring-offset-2 ring-offset-[#13111A]",
+          selected &&
+            "scale-105 ring-2 ring-[#7C66DC] ring-offset-2 ring-offset-[#13111A]",
           onClick && "cursor-pointer",
           className
         )}
       >
+        {onInspect && (
+          <button
+            type="button"
+            title="Ampliar Card"
+            aria-label={`Ampliar card de ${player.fullName}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspect();
+            }}
+            className="absolute -right-1.5 -top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/25 bg-[#1D1A29] text-white opacity-90 shadow transition-transform hover:scale-110 sm:opacity-0 sm:group-hover:opacity-100"
+          >
+            <Maximize2 className="h-2.5 w-2.5" />
+          </button>
+        )}
+
         <div className="flex w-full items-start justify-between px-0.5 leading-none">
           <div className="text-left">
             <span
@@ -140,7 +165,7 @@ export function FifaPlayerCard({
               title={`Federado • ${player.federationName ?? ""}`}
               className="rounded-full bg-[#7C66DC]/30 p-0.5 text-[#C6BAFF]"
             >
-              <ShieldCheck className="h-3 w-3" />
+              <ShieldCheck className="h-3 w-3 shrink-0" />
             </span>
           ) : player.jerseyNumber !== null ? (
             <span className="rounded bg-black/30 px-1 py-0.5 font-mono text-[9px] font-bold">
@@ -149,13 +174,14 @@ export function FifaPlayerCard({
           ) : null}
         </div>
 
-        <div className="my-1 flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-black/30 text-[11px] font-bold sm:h-11 sm:w-11">
+        <div className="my-1 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-black/30 text-[11px] font-bold sm:h-11 sm:w-11">
           {player.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={player.avatarUrl}
               alt={player.fullName}
               className="h-full w-full object-cover"
+              draggable={false}
             />
           ) : (
             <span>{initials || "AT"}</span>
@@ -165,27 +191,32 @@ export function FifaPlayerCard({
         <span className="w-full truncate text-[10px] font-bold tracking-tight sm:text-[11px]">
           {shortName}
         </span>
-      </Wrapper>
+      </div>
     );
   }
+
+  const isLarge = variant === "large";
 
   return (
     <div
       onClick={onClick}
       className={cn(
-        "relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl motion-reduce:transition-none",
+        "relative flex flex-col justify-between overflow-hidden rounded-2xl border shadow-md transition-all duration-200 motion-reduce:transition-none",
+        isLarge ? "p-6" : "p-4 hover:-translate-y-0.5 hover:shadow-xl",
         styles.frame,
-        selected && "ring-2 ring-[#7C66DC] ring-offset-2 ring-offset-[#13111A]",
+        selected &&
+          "ring-2 ring-[#7C66DC] ring-offset-2 ring-offset-[#13111A]",
         onClick && "cursor-pointer",
         className
       )}
     >
-      {/* Topo estilo FUT: OVR + Posição + Escudo + Avatar */}
+      {/* Topo do Card: Overall + Posição + Escudo + Avatar */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-col items-center">
           <span
             className={cn(
-              "font-mono text-3xl font-black leading-none tracking-tight",
+              "font-mono font-black leading-none tracking-tight",
+              isLarge ? "text-4xl" : "text-3xl",
               styles.overallText
             )}
           >
@@ -195,13 +226,14 @@ export function FifaPlayerCard({
             {posCode}
           </span>
 
-          <div className="mt-2 flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-white/15 bg-black/25 text-[10px] font-bold">
+          <div className="mt-2 flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/15 bg-black/25 text-[10px] font-bold">
             {teamLogoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={teamLogoUrl}
                 alt={teamName}
                 className="h-full w-full object-cover"
+                draggable={false}
               />
             ) : (
               <span>{teamName.slice(0, 2).toUpperCase() || "EN"}</span>
@@ -211,6 +243,14 @@ export function FifaPlayerCard({
 
         <div className="relative flex flex-1 flex-col items-end">
           <div className="mb-1.5 flex items-center gap-1">
+            <Badge
+              className={cn(
+                "border px-1.5 py-0 text-[10px]",
+                styles.accentBg
+              )}
+            >
+              {styles.badgeLabel}
+            </Badge>
             {player.isFederated && (
               <Badge
                 className={cn(
@@ -218,7 +258,7 @@ export function FifaPlayerCard({
                   styles.accentBg
                 )}
               >
-                <ShieldCheck className="h-3 w-3" />
+                <ShieldCheck className="h-3 w-3 shrink-0" />
                 <span>Federado</span>
               </Badge>
             )}
@@ -229,13 +269,19 @@ export function FifaPlayerCard({
             )}
           </div>
 
-          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-black/30 text-lg font-extrabold">
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-black/30 font-extrabold",
+              isLarge ? "h-24 w-24 text-2xl" : "h-20 w-20 text-lg"
+            )}
+          >
             {player.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={player.avatarUrl}
                 alt={player.fullName}
                 className="h-full w-full object-cover"
+                draggable={false}
               />
             ) : (
               <span>{initials || "AT"}</span>
@@ -246,8 +292,13 @@ export function FifaPlayerCard({
 
       {/* Nome e Identidade */}
       <div className="mt-3 border-b border-white/15 pb-2 text-center">
-        <p className="truncate text-sm font-extrabold tracking-tight">
-          {shortName}
+        <p
+          className={cn(
+            "truncate font-extrabold tracking-tight",
+            isLarge ? "text-base" : "text-sm"
+          )}
+        >
+          {isLarge ? player.fullName : shortName}
         </p>
         <p className="truncate text-[11px] opacity-75">
           @{player.username}
@@ -257,7 +308,7 @@ export function FifaPlayerCard({
         </p>
       </div>
 
-      {/* 6 Sub-Atributos FIFA */}
+      {/* 6 Sub-Atributos Técnicos */}
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
         {player.attributes.map((attr) => {
           const pct = Math.max(
@@ -285,7 +336,10 @@ export function FifaPlayerCard({
       </div>
 
       {footerAction && (
-        <div className="mt-3 border-t border-white/10 pt-2.5">
+        <div
+          className="mt-3 border-t border-white/10 pt-2.5"
+          onClick={(e) => e.stopPropagation()}
+        >
           {footerAction}
         </div>
       )}

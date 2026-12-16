@@ -60,10 +60,10 @@ export default async function VenuesPage({ searchParams }: VenuesPageProps) {
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Arenas e Quadras Esportivas
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -77,10 +77,10 @@ export default async function VenuesPage({ searchParams }: VenuesPageProps) {
             href="/venues/new"
             className={cn(
               buttonVariants({ variant: "default" }),
-              "gap-1.5 font-semibold"
+              "w-full shrink-0 gap-1.5 font-semibold sm:w-auto"
             )}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>Cadastrar Arena</span>
           </Link>
         ) : (
@@ -88,7 +88,7 @@ export default async function VenuesPage({ searchParams }: VenuesPageProps) {
             href={`/profile/${user.id}`}
             className={cn(
               buttonVariants({ variant: "outline", size: "sm" }),
-              "text-xs font-semibold"
+              "w-full shrink-0 text-xs font-semibold sm:w-auto"
             )}
           >
             Gerencia uma arena? Ative o perfil Proprietário →

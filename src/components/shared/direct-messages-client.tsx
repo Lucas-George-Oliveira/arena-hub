@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Loader2,
   MessageSquare,
   RefreshCw,
   Send,
-  UserCheck,
-  Users,
 } from "lucide-react";
 import {
   getConversationMessagesAction,
+  markConversationAsReadAction,
   sendDirectMessageAction,
 } from "@/actions/social.actions";
+import { SocialNavTabs } from "@/components/shared/social-nav-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -44,6 +45,8 @@ interface DirectMessagesClientProps {
   initialActivePeer: ActivePeerSummary | null;
   initialMessages: DirectMessageItem[];
   initialCanMessage: { allowed: boolean; reason?: string };
+  initialUnreadMessagesCount?: number;
+  pendingRequestsCount?: number;
 }
 
 function formatMessageTime(iso: string): string {
@@ -62,7 +65,10 @@ export function DirectMessagesClient({
   initialActivePeer,
   initialMessages,
   initialCanMessage,
+  initialUnreadMessagesCount = 0,
+  pendingRequestsCount = 0,
 }: DirectMessagesClientProps) {
+  const router = useRouter();
   const [conversations, setConversations] =
     useState<ConversationPreview[]>(initialConversations);
   const [activePeer, setActivePeer] = useState<ActivePeerSummary | null>(
@@ -71,6 +77,7 @@ export function DirectMessagesClient({
   const [messages, setMessages] =
     useState<DirectMessageItem[]>(initialMessages);
   const [canMessage, setCanMessage] = useState(initialCanMessage);
+  const [unreadTotal, setUnreadTotal] = useState(initialUnreadMessagesCount);
   const [draft, setDraft] = useState("");
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -82,24 +89,51 @@ export function DirectMessagesClient({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, activePeer?.id]);
 
-  const loadConversation = useCallback(async (otherUserId: string) => {
-    setErrorMessage(null);
-    setIsLoadingThread(true);
-    try {
-      const result = await getConversationMessagesAction({ otherUserId });
-      if (!result.success) {
-        setErrorMessage(result.error);
-        return;
+  // Se uma conversa já abriu inicialmente (ex.: via SSR), garante revalidação do badge global
+  useEffect(() => {
+    if (!initialActivePeer?.id) return;
+    void markConversationAsReadAction({
+      otherUserId: initialActivePeer.id,
+    }).then((res) => {
+      if (res.success) {
+        setUnreadTotal(res.data.unreadTotal);
+        if (res.data.updatedCount > 0) {
+          router.refresh();
+        }
       }
+    });
+  }, [initialActivePeer?.id, router]);
 
-      setActivePeer(result.data.otherUser);
-      setMessages(result.data.messages);
-      setCanMessage(result.data.canMessage);
-      setConversations(result.data.conversations);
-    } finally {
-      setIsLoadingThread(false);
-    }
-  }, []);
+  const loadConversation = useCallback(
+    async (otherUserId: string) => {
+      setErrorMessage(null);
+      setIsLoadingThread(true);
+      try {
+        const [result, readRes] = await Promise.all([
+          getConversationMessagesAction({ otherUserId }),
+          markConversationAsReadAction({ otherUserId }),
+        ]);
+        if (!result.success) {
+          setErrorMessage(result.error);
+          return;
+        }
+
+        setActivePeer(result.data.otherUser);
+        setMessages(result.data.messages);
+        setCanMessage(result.data.canMessage);
+        setConversations(result.data.conversations);
+        if (readRes.success) {
+          setUnreadTotal(readRes.data.unreadTotal);
+          if (readRes.data.updatedCount > 0) {
+            router.refresh();
+          }
+        }
+      } finally {
+        setIsLoadingThread(false);
+      }
+    },
+    [router]
+  );
 
   // Atualização periódica discreta enquanto uma conversa está aberta
   useEffect(() => {
@@ -163,8 +197,8 @@ export function DirectMessagesClient({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div className="space-y-5">
+      <div className="space-y-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
             Mensagens Diretas
@@ -175,26 +209,11 @@ export function DirectMessagesClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            href="/friends"
-            className={buttonVariants({
-              variant: "outline",
-              size: "sm",
-              className: "gap-1.5",
-            })}
-          >
-            <UserCheck className="h-4 w-4" />
-            Amigos
-          </Link>
-          <Link
-            href="/users"
-            className={buttonVariants({ size: "sm", className: "gap-1.5" })}
-          >
-            <Users className="h-4 w-4" />
-            Buscar Usuários
-          </Link>
-        </div>
+        <SocialNavTabs
+          activeTab="messages"
+          unreadMessagesCount={unreadTotal}
+          pendingRequestsCount={pendingRequestsCount}
+        />
       </div>
 
       {errorMessage && (
@@ -263,7 +282,7 @@ export function DirectMessagesClient({
                             {conv.fullName}
                           </span>
                           {conv.unreadCount > 0 && (
-                            <Badge className="h-5 px-1.5 text-[10px]">
+                            <Badge className="h-5 shrink-0 bg-destructive px-1.5 font-mono text-[10px] text-white">
                               {conv.unreadCount}
                             </Badge>
                           )}

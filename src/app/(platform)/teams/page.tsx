@@ -135,12 +135,12 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
   const myTeamIds = new Set(myTeams.map((m) => m.teamId));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="space-y-8">
       {/* Cabeçalho e Botão Criar Equipe */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-            <Users className="h-4 w-4" />
+            <Users className="h-4 w-4 shrink-0" />
             <span>Equipes, Atléticas & Amistosos</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
@@ -156,10 +156,10 @@ export default async function TeamsPage({ searchParams }: TeamsPageProps) {
           href="/teams/new"
           className={cn(
             buttonVariants({ size: "default" }),
-            "shrink-0 gap-1.5 font-semibold"
+            "w-full shrink-0 gap-1.5 font-semibold sm:w-auto"
           )}
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4 shrink-0" />
           <span>Criar Nova Equipe</span>
         </Link>
       </div>

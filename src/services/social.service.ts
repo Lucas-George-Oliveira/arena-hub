@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import {
   FriendshipStatus,
   MessagePermission,
@@ -555,4 +556,96 @@ export async function getConversationThread(
       createdAt: m.createdAt.toISOString(),
     })),
   };
+}
+
+export async function getUnreadMessagesCount(userId: string): Promise<number> {
+  return prisma.directMessage.count({
+    where: {
+      receiverId: userId,
+      readAt: null,
+    },
+  });
+}
+
+export async function getPendingFriendRequestsCount(
+  userId: string
+): Promise<number> {
+  return prisma.friendship.count({
+    where: {
+      addresseeId: userId,
+      status: FriendshipStatus.PENDING,
+    },
+  });
+}
+
+export async function markConversationAsRead(
+  userId: string,
+  otherUserId: string
+): Promise<{ updatedCount: number; unreadTotal: number }> {
+  const updated = await prisma.directMessage.updateMany({
+    where: {
+      senderId: otherUserId,
+      receiverId: userId,
+      readAt: null,
+    },
+    data: { readAt: new Date() },
+  });
+
+  const unreadTotal = await getUnreadMessagesCount(userId);
+  return { updatedCount: updated.count, unreadTotal };
+}
+
+export async function ensureUserFriendInviteToken(
+  userId: string
+): Promise<string> {
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { friendInviteToken: true },
+  });
+
+  if (existing?.friendInviteToken) {
+    return existing.friendInviteToken;
+  }
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = randomBytes(12).toString("base64url");
+    const collision = await prisma.user.findFirst({
+      where: { friendInviteToken: candidate },
+      select: { id: true },
+    });
+    if (!collision) {
+      await prisma.user.update({
+        where: { id: userId },
+        data: { friendInviteToken: candidate },
+      });
+      return candidate;
+    }
+  }
+
+  const fallback = `${userId.replace(/-/g, "").slice(0, 12)}${randomBytes(4).toString("hex")}`;
+  await prisma.user.update({
+    where: { id: userId },
+    data: { friendInviteToken: fallback },
+  });
+  return fallback;
+}
+
+export async function getInviteSenderByToken(token: string) {
+  if (!token || !token.trim()) return null;
+  return prisma.user.findFirst({
+    where: {
+      friendInviteToken: token.trim(),
+      isBanned: false,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      username: true,
+      avatarUrl: true,
+      bio: true,
+      city: true,
+      state: true,
+      role: true,
+    },
+  });
 }

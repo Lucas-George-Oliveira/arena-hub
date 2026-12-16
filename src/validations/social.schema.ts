@@ -47,4 +47,13 @@ export const conversationPeerSchema = z.object({
   otherUserId: z.string().uuid("Usuário inválido."),
 });
 
+export const friendInviteTokenSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(8, "Link de convite inválido.")
+    .max(64, "Link de convite inválido."),
+});
+
 export type ConversationPeerInput = z.infer<typeof conversationPeerSchema>;
+export type FriendInviteTokenInput = z.infer<typeof friendInviteTokenSchema>;

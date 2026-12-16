@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,7 +10,6 @@ import {
   Loader2,
   MapPin,
   MessageSquare,
-  Search,
   UserCheck,
   UserMinus,
   Users,
@@ -20,6 +19,8 @@ import {
   removeFriendAction,
   respondFriendRequestAction,
 } from "@/actions/social.actions";
+import { FriendInviteCard } from "@/components/shared/friend-invite-card";
+import { SocialNavTabs } from "@/components/shared/social-nav-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -36,16 +37,29 @@ interface FriendsClientProps {
   friends: FriendUserSummary[];
   incomingRequests: FriendUserSummary[];
   outgoingRequests: FriendUserSummary[];
+  initialTab?: "friends" | "incoming" | "outgoing";
+  unreadMessagesCount?: number;
+  inviteToken?: string | null;
 }
 
 export function FriendsClient({
   friends,
   incomingRequests,
   outgoingRequests,
+  initialTab = "friends",
+  unreadMessagesCount = 0,
+  inviteToken = null,
 }: FriendsClientProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"friends" | "incoming" | "outgoing">(
+    initialTab
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   async function handleRespond(
     friendshipId: string,
@@ -101,38 +115,25 @@ export function FriendsClient({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div className="space-y-6">
+      <div className="space-y-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Amigos & Conexões
+            Amigos &amp; Conexões
           </h1>
           <p className="text-sm text-muted-foreground">
-            Gerencie seus amigos, solicitações recebidas e convites enviados.
+            Gerencie seus amigos, solicitações recebidas e convites por link.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            href="/users"
-            className={buttonVariants({
-              variant: "outline",
-              size: "sm",
-              className: "gap-1.5",
-            })}
-          >
-            <Search className="h-4 w-4" />
-            Buscar Pessoas
-          </Link>
-          <Link
-            href="/messages"
-            className={buttonVariants({ size: "sm", className: "gap-1.5" })}
-          >
-            <MessageSquare className="h-4 w-4" />
-            Abrir Mensagens
-          </Link>
-        </div>
+        <SocialNavTabs
+          activeTab={activeTab === "incoming" ? "requests" : "friends"}
+          unreadMessagesCount={unreadMessagesCount}
+          pendingRequestsCount={incomingRequests.length}
+        />
       </div>
+
+      <FriendInviteCard initialToken={inviteToken} />
 
       {errorMessage && (
         <div
@@ -145,21 +146,28 @@ export function FriendsClient({
       )}
 
       <Tabs
-        defaultValue={incomingRequests.length > 0 ? "incoming" : "friends"}
+        value={activeTab}
+        onValueChange={(val) =>
+          setActiveTab(val as "friends" | "incoming" | "outgoing")
+        }
         className="space-y-4"
       >
-        <TabsList className="flex h-auto flex-wrap gap-1 bg-muted/60 p-1">
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 bg-muted/60 p-1">
           <TabsTrigger value="friends" className="gap-1.5 text-xs">
-            <UserCheck className="h-3.5 w-3.5" />
-            Amigos ({friends.length})
+            <UserCheck className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Amigos ({friends.length})</span>
           </TabsTrigger>
           <TabsTrigger value="incoming" className="gap-1.5 text-xs">
-            <Users className="h-3.5 w-3.5" />
-            Solicitações Recebidas ({incomingRequests.length})
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              Recebidas ({incomingRequests.length})
+            </span>
           </TabsTrigger>
           <TabsTrigger value="outgoing" className="gap-1.5 text-xs">
-            <Clock className="h-3.5 w-3.5" />
-            Enviadas ({outgoingRequests.length})
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              Enviadas ({outgoingRequests.length})
+            </span>
           </TabsTrigger>
         </TabsList>
 
@@ -251,7 +259,7 @@ export function FriendsClient({
             <div className="space-y-3">
               {incomingRequests.map((req) => (
                 <Card key={req.friendshipId}>
-                  <CardHeader className="flex flex-row items-center justify-between gap-3 p-4">
+                  <CardHeader className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 items-center gap-3">
                       {renderAvatar(req)}
                       <div className="min-w-0">
@@ -277,12 +285,12 @@ export function FriendsClient({
                           handleRespond(req.friendshipId, "ACCEPT")
                         }
                         disabled={busyId === req.friendshipId}
-                        className="gap-1 text-xs"
+                        className="flex-1 gap-1 text-xs sm:flex-initial"
                       >
                         {busyId === req.friendshipId ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         ) : (
-                          <Check className="h-3.5 w-3.5" />
+                          <Check className="h-3.5 w-3.5 shrink-0" />
                         )}
                         Aceitar
                       </Button>
@@ -294,9 +302,9 @@ export function FriendsClient({
                           handleRespond(req.friendshipId, "DECLINE")
                         }
                         disabled={busyId === req.friendshipId}
-                        className="gap-1 text-xs"
+                        className="flex-1 gap-1 text-xs sm:flex-initial"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5 shrink-0" />
                         Recusar
                       </Button>
                     </div>
